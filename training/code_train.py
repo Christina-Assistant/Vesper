@@ -1,5 +1,6 @@
 import argparse
 import csv
+import math
 import os
 from pathlib import Path
 
@@ -8,8 +9,8 @@ os.environ.setdefault("HF_HOME", r"C:\Vesper-model\huggingface")
 import torch
 from datasets import Dataset
 from peft import LoraConfig, TaskType, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer, TrainingArguments
-from trl import SFTTrainer
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from trl import SFTConfig, SFTTrainer
 
 
 def load_rows(path: Path):
@@ -49,21 +50,31 @@ def parse_args():
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--learning-rate", type=float, default=2e-4)
-    parser.add_argument("--max-length", type=int, default=2048)
+    parser.add_argument("--max-length", type=int, default=512)
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA-enabled PyTorch is required for this training script. "
+            f"Current torch CUDA build: {torch.version.cuda!r}. "
+            "Install a CUDA-enabled PyTorch build, then verify "
+            "torch.cuda.is_available() returns True."
+        )
+
     tokenizer = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
+    use_bf16 = torch.cuda.is_bf16_supported()
     model = AutoModelForCausalLM.from_pretrained(
         args.model,
         trust_remote_code=True,
-        torch_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
-        device_map="auto" if torch.cuda.is_available() else None,
+        dtype=torch.bfloat16 if use_bf16 else torch.float16,
+        device_map="auto",
+        use_kernels=False,
     )
 
     lora = LoraConfig(
@@ -76,18 +87,27 @@ def main():
     model = get_peft_model(model, lora)
 
     dataset = Dataset.from_list(load_rows(args.data))
+    gradient_accumulation_steps = 8
+    steps_per_epoch = math.ceil(
+        len(dataset) / (args.batch_size * gradient_accumulation_steps)
+    )
+    warmup_steps = max(1, math.ceil(steps_per_epoch * args.epochs * 0.03))
     args.output.mkdir(parents=True, exist_ok=True)
-    training = TrainingArguments(
+    training = SFTConfig(
         output_dir=str(args.output),
         num_train_epochs=args.epochs,
         per_device_train_batch_size=args.batch_size,
-        gradient_accumulation_steps=8,
+        gradient_accumulation_steps=gradient_accumulation_steps,
         learning_rate=args.learning_rate,
-        warmup_ratio=0.03,
+        warmup_steps=warmup_steps,
         logging_steps=10,
         save_steps=100,
-        bf16=torch.cuda.is_available(),
-        fp16=not torch.cuda.is_available(),
+        bf16=use_bf16,
+        fp16=not use_bf16,
+        max_length=args.max_length,
+        activation_checkpointing=True,
+        activation_checkpointing_kwargs={"use_reentrant": False},
+        use_cache=False,
         optim="adamw_torch",
         report_to="none",
     )
@@ -97,7 +117,6 @@ def main():
         args=training,
         train_dataset=dataset,
         processing_class=tokenizer,
-        max_seq_length=args.max_length,
     )
     trainer.train()
     trainer.save_model(str(args.output))
