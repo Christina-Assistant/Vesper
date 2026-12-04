@@ -1,0 +1,4085 @@
+﻿instruction,language,code
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件，接收 label 和 disabled 属性。
+",react-typescript,"type ButtonProps = {
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+};
+
+export function Button({ label, disabled = false, onClick }: ButtonProps) {
+  return <button type=""button"" disabled={disabled} onClick={onClick}>{label}</button>;
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"实现一个带加载、成功和错误状态的异步数据列表组件。
+",react-typescript,"import { useEffect, useState } from 'react';
+
+export function DataList() {
+  const [items, setItems] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/items')
+      .then(response => {
+        if (!response.ok) throw new Error('请求失败');
+        return response.json();
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  return <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件，包含增加和重置操作。
+",react-typescript,"import { useState } from 'react';
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+"用 Rust 实现一个不重复的字符串向量去重函数。
+",rust,"use std::collections::HashSet;
+
+pub fn unique_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(value.clone()))
+        .collect()
+}"
+"编写一个 Flutter 计数器 StatefulWidget。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个显示标题、副标题和图标的卡片组件。
+",flutter-dart,"import 'package:flutter/material.dart';
+
+class InfoCard extends StatelessWidget {
+  const InfoCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"用 Rust 定义一个表示用户的结构体，包含 id、name 和 active 字段，并派生常用序列化相关 trait。
+",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
+}"
+"用 Rust 编写一个异步 HTTP GET 请求示例，读取响应文本并处理错误。
+",rust,"use reqwest::Error;
+
+pub async fn get_text(url: &str) -> Result<String, Error> {
+    let response = reqwest::get(url).await?;
+    Ok(response.text().await?)
+}"
