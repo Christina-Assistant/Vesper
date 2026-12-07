@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17243a">
+  <title>Vesper · 模型对话</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: #17243a;
+      background: #f3f5f8;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      --ink: #17243a;
+      --muted: #788397;
+      --line: #e2e6ed;
+      --paper: #fff;
+      --blue: #4262c5;
+      --orange: #e87845;
+      --rail: #17243a;
+      --rail-muted: #9da9ba;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    button,
+    textarea {
+      font: inherit;
+    }
+
+    button:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible {
+      outline: 3px solid rgb(66 98 197 / 35%);
+      outline-offset: 3px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    .rail {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      padding: 28px 18px 20px;
+      color: #fff;
+      background: var(--rail);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 8px;
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 35px;
+      height: 35px;
+      place-items: center;
+      border: 1px solid rgb(255 255 255 / 28%);
+      border-radius: 11px 11px 11px 4px;
+      color: #fff;
+      background: #294265;
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    .brand-name {
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: .01em;
+    }
+
+    .brand-caption {
+      margin-top: 2px;
+      color: var(--rail-muted);
+      font-size: 11px;
+    }
+
+    .new-chat {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      min-height: 44px;
+      margin-top: 42px;
+      border: 1px solid rgb(255 255 255 / 24%);
+      border-radius: 8px;
+      color: #fff;
+      background: rgb(255 255 255 / 8%);
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .new-chat:hover {
+      border-color: rgb(255 255 255 / 45%);
+      background: rgb(255 255 255 / 13%);
+    }
+
+    .rail-heading {
+      margin: 34px 8px 10px;
+      color: var(--rail-muted);
+      font-size: 12px;
+      font-weight: 550;
+    }
+
+    .rail-link {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-height: 40px;
+      padding: 0 11px;
+      border-radius: 7px;
+      color: #fff;
+      font-size: 14px;
+      text-decoration: none;
+    }
+
+    .rail-link[aria-current="page"] {
+      background: rgb(255 255 255 / 10%);
+    }
+
+    .rail-link:hover {
+      background: rgb(255 255 255 / 9%);
+    }
+
+    .rail-link svg,
+    .new-chat svg {
+      flex: 0 0 auto;
+    }
+
+    .rail-bottom {
+      margin-top: auto;
+      padding: 16px 8px 0;
+      border-top: 1px solid rgb(255 255 255 / 13%);
+    }
+
+    .connection {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: #dce3ed;
+      font-size: 12px;
+    }
+
+    .connection-dot {
+      width: 7px;
+      height: 7px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      background: #73c19b;
+      box-shadow: 0 0 0 3px rgb(115 193 155 / 15%);
+    }
+
+    .connection[data-state="offline"] .connection-dot {
+      background: #f19b73;
+      box-shadow: 0 0 0 3px rgb(241 155 115 / 15%);
+    }
+
+    .model-caption {
+      margin: 9px 0 0 16px;
+      overflow-wrap: anywhere;
+      color: var(--rail-muted);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .main {
+      display: flex;
+      min-width: 0;
+      min-height: 100vh;
+      flex-direction: column;
+    }
+
+    .topbar {
+      display: flex;
+      min-height: 68px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 38px;
+      border-bottom: 1px solid var(--line);
+      background: rgb(255 255 255 / 78%);
+    }
+
+    .page-label {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .model-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #657187;
+      font-size: 12px;
+    }
+
+    .model-pill::before {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--orange);
+      content: "";
+    }
+
+    .clear-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 35px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      color: #5e6a7e;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .clear-button:hover {
+      border-color: var(--line);
+      background: #fff;
+    }
+
+    .conversation {
+      width: min(840px, 100%);
+      flex: 1;
+      align-self: center;
+      padding: 54px 32px 38px;
+    }
+
+    .welcome {
+      padding: 25px 0 18px;
+    }
+
+    .welcome-mark {
+      display: grid;
+      width: 48px;
+      height: 48px;
+      margin-bottom: 26px;
+      place-items: center;
+      border: 1px solid #dfe4ec;
+      border-radius: 16px 16px 16px 5px;
+      color: var(--blue);
+      background: #fff;
+      font-size: 22px;
+      font-weight: 650;
+    }
+
+    .welcome h1 {
+      max-width: 620px;
+      margin: 0;
+      font-size: clamp(29px, 4vw, 40px);
+      font-weight: 620;
+      letter-spacing: -.045em;
+      line-height: 1.23;
+    }
+
+    .welcome-copy {
+      max-width: 470px;
+      margin: 13px 0 29px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.75;
+    }
+
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+    }
+
+    .suggestion {
+      min-height: 37px;
+      padding: 0 13px;
+      border: 1px solid #dfe4eb;
+      border-radius: 7px;
+      color: #46546b;
+      background: #fff;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease;
+    }
+
+    .suggestion:hover {
+      border-color: #9eadd0;
+      color: var(--blue);
+    }
+
+    .message-list {
+      display: grid;
+      gap: 29px;
+    }
+
+    .message {
+      min-width: 0;
+      animation: message-in 180ms ease-out both;
+    }
+
+    .message[data-role="user"] {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .message[data-role="user"] .message-body {
+      max-width: 84%;
+      padding: 12px 16px;
+      border: 1px solid #e4e9f1;
+      border-radius: 13px 13px 4px 13px;
+      color: #27344a;
+      background: #fff;
+      line-height: 1.7;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    .message[data-role="assistant"] .message-heading {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 10px;
+      color: #6b778b;
+      font-size: 12px;
+    }
+
+    .assistant-mark {
+      display: grid;
+      width: 25px;
+      height: 25px;
+      place-items: center;
+      border: 1px solid #dfe5ef;
+      border-radius: 8px 8px 8px 3px;
+      color: var(--blue);
+      background: #fff;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .message[data-role="assistant"] .message-body {
+      color: #263248;
+      font-size: 15px;
+      line-height: 1.85;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    .message[data-pending="true"] .message-body {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 30px;
+    }
+
+    .typing-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #8290a4;
+      animation: typing 900ms ease-in-out infinite alternate;
+    }
+
+    .typing-dot:nth-child(2) {
+      animation-delay: 180ms;
+    }
+
+    .typing-dot:nth-child(3) {
+      animation-delay: 360ms;
+    }
+
+    .error-message {
+      margin-top: 10px;
+      padding: 12px 14px;
+      border-left: 3px solid #d46842;
+      color: #75452f;
+      background: #fff5f0;
+      font-size: 13px;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+
+    .composer-wrap {
+      position: sticky;
+      bottom: 0;
+      width: min(840px, 100%);
+      align-self: center;
+      padding: 12px 32px 16px;
+      background: linear-gradient(0deg, #f3f5f8 82%, rgb(243 245 248 / 0%));
+    }
+
+    .composer {
+      padding: 12px;
+      border: 1px solid #d9dfe8;
+      border-radius: 11px;
+      background: #fff;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .composer:focus-within {
+      border-color: #9badd9;
+      box-shadow: 0 0 0 3px rgb(66 98 197 / 9%);
+    }
+
+    .composer textarea {
+      display: block;
+      width: 100%;
+      min-height: 48px;
+      max-height: 180px;
+      padding: 4px 4px 10px;
+      resize: none;
+      border: 0;
+      outline: none;
+      color: var(--ink);
+      background: transparent;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .composer textarea::placeholder {
+      color: #98a2b1;
+    }
+
+    .composer textarea:focus-visible {
+      outline: none;
+    }
+
+    .composer-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 7px;
+      border-top: 1px solid #eff1f4;
+    }
+
+    .composer-hint {
+      color: #909aab;
+      font-size: 11px;
+    }
+
+    .send-button {
+      display: inline-flex;
+      width: 35px;
+      height: 35px;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      background: var(--blue);
+      cursor: pointer;
+      transition: background-color 140ms ease, transform 140ms ease;
+    }
+
+    .send-button:hover:not(:disabled) {
+      background: #344faa;
+      transform: translateY(-1px);
+    }
+
+    .send-button:disabled {
+      cursor: wait;
+      opacity: .58;
+    }
+
+    .disclaimer {
+      margin: 9px 0 0;
+      color: #929bac;
+      font-size: 11px;
+      text-align: center;
+    }
+
+    @keyframes message-in {
+      from {
+        opacity: 0;
+        transform: translateY(5px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes typing {
+      to {
+        opacity: .35;
+        transform: translateY(-3px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+      }
+    }
+
+    @media (max-width: 700px) {
+      .workspace {
+        grid-template-columns: 58px minmax(0, 1fr);
+      }
+
+      .rail {
+        align-items: center;
+        padding: 18px 7px 14px;
+      }
+
+      .brand {
+        padding: 0;
+      }
+
+      .brand-mark {
+        width: 36px;
+        height: 36px;
+      }
+
+      .brand-copy,
+      .new-chat-label,
+      .rail-heading,
+      .rail-link-label,
+      .model-caption {
+        display: none;
+      }
+
+      .new-chat {
+        width: 40px;
+        height: 42px;
+        min-height: 42px;
+        margin-top: 32px;
+      }
+
+      .rail-link {
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        margin-top: 14px;
+        padding: 0;
+      }
+
+      .rail-bottom {
+        padding: 16px 0 0;
+      }
+
+      .connection {
+        justify-content: center;
+        width: 40px;
+        height: 30px;
+        font-size: 0;
+      }
+
+      .topbar {
+        min-height: 59px;
+        padding: 0 18px;
+      }
+
+      .topbar-actions {
+        gap: 6px;
+      }
+
+      .model-pill {
+        max-width: 120px;
+        overflow: hidden;
+        font-size: 11px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .clear-button {
+        gap: 5px;
+        padding: 0 7px;
+        font-size: 12px;
+      }
+
+      .conversation {
+        padding: 40px 20px 30px;
+      }
+
+      .welcome {
+        padding-top: 13px;
+      }
+
+      .composer-wrap {
+        padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+      }
+    }
+
+    @media (max-width: 420px) {
+      .model-pill {
+        display: none;
+      }
+
+      .welcome h1 {
+        font-size: 30px;
+      }
+
+      .suggestions {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="rail" aria-label="主导航">
+      <a class="brand" href="/" aria-label="Vesper 首页">
+        <span class="brand-mark" aria-hidden="true">V</span>
+        <span class="brand-copy">
+          <span class="brand-name">Vesper</span>
+          <span class="brand-caption">本地模型工作台</span>
+        </span>
+      </a>
+
+      <button class="new-chat" id="new-chat" type="button" aria-label="新建对话">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="new-chat-label">新建对话</span>
+      </button>
+
+      <p class="rail-heading">工作空间</p>
+      <a class="rail-link" href="/" aria-current="page">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5 6.75h14A1.75 1.75 0 0 1 20.75 8.5v7A1.75 1.75 0 0 1 19 17.25h-8l-4.5 3v-3H5A1.75 1.75 0 0 1 3.25 15.5v-7A1.75 1.75 0 0 1 5 6.75Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        </svg>
+        <span class="rail-link-label">模型对话</span>
+      </a>
+      <a class="rail-link" href="/knowledge">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5.25 4.75h10.5A3.25 3.25 0 0 1 19 8v11.25H8.5a3.25 3.25 0 0 1-3.25-3.25V4.75ZM5.25 15.75H19M8.25 8h6.5M8.25 11h6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="rail-link-label">知识库录入</span>
+      </a>
+
+      <div class="rail-bottom">
+        <div class="connection" id="connection" data-state="checking" role="status" aria-live="polite">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-label">正在检查模型</span>
+        </div>
+        <p class="model-caption" id="model-caption">等待 API 状态</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <span class="page-label">模型对话</span>
+        <div class="topbar-actions">
+          <span class="model-pill" id="model-pill">Vesper 本地模型</span>
+          <button class="clear-button" id="clear-chat" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4.75 7.25h14.5m-12.5 0 .75 12h9l.75-12M9.25 7.25V4.75h5.5v2.5m-4.5 3v5.5m3.5-5.5v5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            清空对话
+          </button>
+        </div>
+      </header>
+
+      <section class="conversation" id="conversation" aria-label="对话内容">
+        <div class="welcome" id="welcome">
+          <div class="welcome-mark" aria-hidden="true">V</div>
+          <h1>你好，有什么<br>可以一起解决？</h1>
+          <p class="welcome-copy">直接提问，Vesper 会调用当前配置的模型为你回答。你也可以从下面的话题开始。</p>
+          <div class="suggestions" aria-label="试试这样提问">
+            <button class="suggestion" type="button" data-prompt="用简单的话解释一下大语言模型是如何工作的">解释一下大语言模型</button>
+            <button class="suggestion" type="button" data-prompt="用 Rust 写一个函数，判断字符串是否为回文，并解释实现思路">写一个 Rust 小函数</button>
+            <button class="suggestion" type="button" data-prompt="帮我把一个复杂问题拆分成清晰、可执行的步骤">拆解一个复杂问题</button>
+          </div>
+        </div>
+        <div class="message-list" id="message-list" aria-live="polite"></div>
+      </section>
+
+      <div class="composer-wrap">
+        <form class="composer" id="chat-form">
+          <textarea id="prompt" name="prompt" rows="2" maxlength="10000" placeholder="发送消息给 Vesper…" aria-label="输入消息"></textarea>
+          <div class="composer-footer">
+            <span class="composer-hint">Enter 发送 · Shift + Enter 换行</span>
+            <button class="send-button" id="send-button" type="submit" aria-label="发送消息">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 19V5m0 0L6.5 10.5M12 5l5.5 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </form>
+        <p class="disclaimer">模型生成的内容可能不准确，请自行核实重要信息。</p>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const form = document.querySelector("#chat-form");
+    const promptInput = document.querySelector("#prompt");
+    const sendButton = document.querySelector("#send-button");
+    const messageList = document.querySelector("#message-list");
+    const welcome = document.querySelector("#welcome");
+    const conversation = document.querySelector("#conversation");
+    const connection = document.querySelector("#connection");
+    const connectionLabel = document.querySelector("#connection-label");
+    const modelCaption = document.querySelector("#model-caption");
+    const modelPill = document.querySelector("#model-pill");
+    const history = [];
+    let activeRequest = null;
+    let conversationId = 0;
+
+    function scrollToLatest() {
+      conversation.scrollIntoView({ block: "end", behavior: "smooth" });
+    }
+
+    function addMessage(role, content) {
+      const message = document.createElement("article");
+      message.className = "message";
+      message.dataset.role = role;
+
+      if (role === "assistant") {
+        const heading = document.createElement("div");
+        heading.className = "message-heading";
+        const mark = document.createElement("span");
+        mark.className = "assistant-mark";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = "V";
+        heading.append(mark, document.createTextNode("Vesper"));
+        message.append(heading);
+      }
+
+      const body = document.createElement("div");
+      body.className = "message-body";
+      body.textContent = content;
+      message.append(body);
+      messageList.append(message);
+      return message;
+    }
+
+    function addPendingMessage() {
+      const message = addMessage("assistant", "");
+      message.dataset.pending = "true";
+      const body = message.querySelector(".message-body");
+      for (let index = 0; index < 3; index += 1) {
+        const dot = document.createElement("span");
+        dot.className = "typing-dot";
+        body.append(dot);
+      }
+      return message;
+    }
+
+    function showError(message) {
+      const error = document.createElement("p");
+      error.className = "error-message";
+      error.setAttribute("role", "alert");
+      error.textContent = message;
+      messageList.append(error);
+      scrollToLatest();
+    }
+
+    function describeError(response, result) {
+      const message = result?.error?.message || result?.message || result?.error;
+      return message
+        ? `模型请求失败（${response.status}）：${message}`
+        : `模型请求失败（HTTP ${response.status}）。请检查服务端日志和模型配置。`;
+    }
+
+    async function sendMessage(text) {
+      const prompt = text.trim();
+      if (!prompt || sendButton.disabled) return;
+
+      const requestId = conversationId;
+      const messages = [...history, { role: "user", content: prompt }];
+      welcome.hidden = true;
+      const userMessage = addMessage("user", prompt);
+      const pending = addPendingMessage();
+      sendButton.disabled = true;
+      promptInput.disabled = true;
+      activeRequest = new AbortController();
+      scrollToLatest();
+
+      try {
+        const response = await fetch("/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: "vesper-local",
+            messages,
+            max_tokens: 512,
+            temperature: 0.2,
+          }),
+          signal: activeRequest.signal,
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(describeError(response, result));
+
+        const reply = result?.choices?.[0]?.message?.content;
+        if (typeof reply !== "string" || !reply.trim()) {
+          throw new Error("模型返回了空内容，请检查服务端日志后重试。");
+        }
+        if (requestId !== conversationId) return;
+
+        history.push({ role: "user", content: prompt }, { role: "assistant", content: reply });
+        pending.remove();
+        addMessage("assistant", reply);
+        promptInput.value = "";
+        promptInput.style.height = "auto";
+        scrollToLatest();
+      } catch (error) {
+        if (requestId !== conversationId || error.name === "AbortError") return;
+        userMessage.remove();
+        pending.remove();
+        showError(error.message || "模型请求失败。请检查 API 是否正在运行。");
+      } finally {
+        if (requestId === conversationId) {
+          sendButton.disabled = false;
+          promptInput.disabled = false;
+          activeRequest = null;
+          promptInput.focus();
+        }
+      }
+    }
+
+    async function checkConnection() {
+      try {
+        const response = await fetch("/health");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const health = await response.json();
+        connection.dataset.state = "online";
+        connectionLabel.textContent = "API 已连接";
+        modelCaption.textContent = health.model || "Vesper 模型";
+        modelPill.textContent = health.model || "Vesper 本地模型";
+      } catch {
+        connection.dataset.state = "offline";
+        connectionLabel.textContent = "API 未连接";
+        modelCaption.textContent = "启动 API 后即可开始对话";
+      }
+    }
+
+    function newConversation() {
+      conversationId += 1;
+      activeRequest?.abort();
+      activeRequest = null;
+      history.length = 0;
+      messageList.replaceChildren();
+      welcome.hidden = false;
+      promptInput.value = "";
+      promptInput.style.height = "auto";
+      sendButton.disabled = false;
+      promptInput.disabled = false;
+      promptInput.focus();
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendMessage(promptInput.value);
+    });
+
+    promptInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    promptInput.addEventListener("input", () => {
+      promptInput.style.height = "auto";
+      promptInput.style.height = `${Math.min(promptInput.scrollHeight, 180)}px`;
+    });
+
+    document.querySelector("#new-chat").addEventListener("click", newConversation);
+    document.querySelector("#clear-chat").addEventListener("click", newConversation);
+    document.querySelectorAll(".suggestion").forEach((button) => {
+      button.addEventListener("click", () => {
+        promptInput.value = button.dataset.prompt || "";
+        promptInput.focus();
+        promptInput.dispatchEvent(new Event("input"));
+      });
+    });
+
+    checkConnection();
+  </script>
+</body>
+</html>

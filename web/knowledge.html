@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vesper 知识库录入</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: #172033;
+      background: #f3f6fb;
+    }
+
+    body {
+      margin: 0;
+      padding: 40px 16px;
+    }
+
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 32px;
+      border: 1px solid #e1e7f0;
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 12px 36px rgb(23 32 51 / 8%);
+    }
+
+    h1 {
+      margin-top: 0;
+      font-size: 1.7rem;
+    }
+
+    .hint {
+      color: #536179;
+      line-height: 1.6;
+    }
+
+    label {
+      display: block;
+      margin: 20px 0 7px;
+      font-weight: 600;
+    }
+
+    input,
+    textarea {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid #cbd4e1;
+      border-radius: 8px;
+      font: inherit;
+    }
+
+    textarea {
+      min-height: 260px;
+      resize: vertical;
+    }
+
+    input:focus,
+    textarea:focus {
+      border-color: #4263eb;
+      outline: 3px solid rgb(66 99 235 / 16%);
+    }
+
+    button {
+      margin-top: 20px;
+      padding: 11px 18px;
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      background: #3156d3;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: wait;
+      opacity: .65;
+    }
+
+    #status {
+      min-height: 1.5em;
+      margin-top: 18px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    #status[data-kind="error"] {
+      color: #b42318;
+    }
+
+    #status[data-kind="success"] {
+      color: #067647;
+    }
+
+    code {
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: #eef2f8;
+    }
+
+    @media (max-width: 520px) {
+      body {
+        padding: 16px 10px;
+      }
+
+      main {
+        padding: 22px 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Vesper 知识库录入</h1>
+    <p class="hint">填写文档内容并保存到已配置的 MySQL 知识库。保存成功后，文档会被拆分成知识块供检索使用。</p>
+    <p class="hint">此页面只负责录入，不会立即训练模型。需要微调时，请在项目目录运行 <code>py training\code_train.py --knowledge-base</code>。</p>
+
+    <form id="document-form">
+      <label for="title">标题 <span aria-hidden="true">*</span></label>
+      <input id="title" name="title" maxlength="255" required autocomplete="off">
+
+      <label for="source">来源（可选）</label>
+      <input id="source" name="source" maxlength="1024" placeholder="例如：内部文档、网页地址或文件名" autocomplete="off">
+
+      <label for="content">文档内容 <span aria-hidden="true">*</span></label>
+      <textarea id="content" name="content" required placeholder="粘贴要保存到知识库的文本内容"></textarea>
+
+      <button id="submit-button" type="submit">保存到知识库</button>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+  </main>
+
+  <script>
+    const form = document.querySelector("#document-form");
+    const button = document.querySelector("#submit-button");
+    const status = document.querySelector("#status");
+    const encoder = new TextEncoder();
+
+    function showStatus(message, kind) {
+      status.textContent = message;
+      status.dataset.kind = kind;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const documentData = {
+        title: form.elements.title.value.trim(),
+        source: form.elements.source.value.trim() || null,
+        content: form.elements.content.value.trim(),
+      };
+
+      if (!documentData.title || !documentData.content) {
+        showStatus("请填写标题和文档内容。", "error");
+        return;
+      }
+      if (encoder.encode(documentData.title).length > 255) {
+        showStatus("标题不能超过 255 字节。", "error");
+        return;
+      }
+      if (documentData.source && encoder.encode(documentData.source).length > 1024) {
+        showStatus("来源不能超过 1024 字节。", "error");
+        return;
+      }
+      if (encoder.encode(documentData.content).length > 1_000_000) {
+        showStatus("文档内容不能超过 1 MB。", "error");
+        return;
+      }
+
+      button.disabled = true;
+      showStatus("正在保存……", "pending");
+      try {
+        const response = await fetch("/v1/knowledge/documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(documentData),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const detail = result.message || result.error || JSON.stringify(result);
+          throw new Error(`HTTP ${response.status}: ${detail}`);
+        }
+        showStatus(`保存成功：文档 ID ${result.id}，生成 ${result.chunks} 个知识块。`, "success");
+        form.reset();
+      } catch (error) {
+        showStatus(`保存失败：${error.message}。请确认 API 正在运行且已连接 MySQL。`, "error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
