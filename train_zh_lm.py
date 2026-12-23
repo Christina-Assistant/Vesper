@@ -22,6 +22,11 @@ Quick Start (Windows / Linux):
 
   # 5. Interactive Chinese chat REPL
   python C:/log/train_zh_lm.py chat --ckpt C:/log/zh_lm_sft/best
+
+  # 6. Tool calling: synthesize data, train (from scratch or --base-ckpt), run the agent loop
+  python C:/log/vesper/train_zh_lm.py tool-data --out C:/log/vesper/data/zh_tool_sft.jsonl --num-samples 6000
+  python C:/log/vesper/train_zh_lm.py tool-train --out-dir C:/log/vesper/zh_tool_ckpt --steps 1500
+  python C:/log/vesper/train_zh_lm.py agent --ckpt C:/log/vesper/zh_tool_ckpt/best --prompt "12乘以7再加5是多少？"
 """
 
 from __future__ import annotations
@@ -45,30 +50,44 @@ if str(_THIS_DIR) not in sys.path:
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-if hasattr(sys.stdout, "reconfigure"):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 import numpy as np
 
 import micro_forge as mf
 from zh_dataset import (
     IGNORE_INDEX,
+    ChatSFTDataset,
     SFTDataset,
     TextDataset,
+    chat_texts,
     create_sample_zh_corpus,
+    encode_chat,
     format_chat_prompt,
+    load_chat_jsonl,
     read_text_corpus,
 )
 from zh_tokenizer import (
     BOS_ID,
     EOS_ID,
+    TOOL_TOKENS,
     BPETokenizer,
     BaseTokenizer,
     CharTokenizer,
     load_tokenizer,
+)
+from zh_tools import (
+    ALL_TOOL_NAMES,
+    TOOLS,
+    evaluate_tool_agent,
+    format_system_prompt,
+    run_agent,
+    write_tool_dataset,
 )
 
 
@@ -694,6 +713,270 @@ def cmd_chat(args: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Subcommands: tool-data, tool-train & agent (Tool Calling)
+# ---------------------------------------------------------------------------
+
+def cmd_tool_data(args: argparse.Namespace) -> None:
+    out = write_tool_dataset(args.out, num_samples=args.num_samples, seed=args.seed)
+    print(f"[ToolData] Wrote {args.num_samples} synthetic tool-calling conversations to {out}")
+
+
+def _extend_vocab_state(state: Dict[str, np.ndarray], new_vocab: int, seed: int) -> Dict[str, np.ndarray]:
+    """Append freshly initialized rows to the (weight-tied) embedding for newly added tokens."""
+    emb = state["tok_emb"]
+    if emb.shape[0] >= new_vocab:
+        return state
+    rng = np.random.default_rng(seed)
+    extra = (rng.standard_normal((new_vocab - emb.shape[0], emb.shape[1])) * 0.02).astype(emb.dtype)
+    state = dict(state)
+    state["tok_emb"] = np.concatenate([emb, extra], axis=0)
+    return state
+
+
+def _print_agent_events(events: List[Dict]) -> None:
+    for ev in events:
+        if ev["type"] == "tool_call":
+            print(f"  [调用] {ev['raw']}")
+            print(f"  [结果] {ev['result']}")
+        elif ev["type"] == "error":
+            print(f"  [错误] {ev['text']}")
+
+
+def cmd_tool_train(args: argparse.Namespace) -> None:
+    np.random.seed(args.seed)
+    rng = np.random.default_rng(args.seed)
+    out_dir = Path(args.out_dir)
+
+    # 1. Load or synthesize multi-turn tool-calling data
+    if args.data:
+        data_path = Path(args.data)
+    else:
+        data_path = write_tool_dataset(out_dir / "sample_data" / "zh_tool_sft.jsonl", args.num_samples, args.seed)
+        print(f"[ToolTrain] --data omitted; synthesized {args.num_samples} conversations: {data_path}")
+    records = load_chat_jsonl(data_path)
+    texts = chat_texts(records)
+
+    # 2. Tokenizer + model: extend a pretrained/SFT checkpoint, or build fresh
+    if args.base_ckpt:
+        print(f"[ToolTrain] Extending base checkpoint {args.base_ckpt} (use_ema={args.use_ema}) ...")
+        base_model, tokenizer, base_cfg, _, _ = load_checkpoint(args.base_ckpt, use_ema=args.use_ema)
+        lora_cfg = base_cfg.get("lora")
+        if lora_cfg and not lora_cfg.get("merged", True):
+            raise SystemExit("[ToolTrain] Base checkpoint holds unmerged LoRA; re-run sft with --merge first.")
+        old_vocab = tokenizer.vocab_size
+        tokenizer.add_tokens(TOOL_TOKENS)
+        if isinstance(tokenizer, CharTokenizer):
+            tokenizer.add_tokens(sorted({ch for t in texts for ch in t} - set(tokenizer.token_to_id)))
+        config = {k: v for k, v in base_cfg.items() if k not in ("step", "best_val_loss")}
+        config["vocab_size"] = tokenizer.vocab_size
+        # RoPE has no learned parameters, so the context window can grow freely
+        config["max_seq_len"] = max(int(base_cfg["max_seq_len"]), args.seq_len)
+        config["tool_base_ckpt"] = str(Path(args.base_ckpt).resolve())
+        model = build_model_from_config(config)
+        model.load_state_dict(_extend_vocab_state(base_model.state_dict(), tokenizer.vocab_size, args.seed))
+        del base_model
+        gc.collect()
+        print(
+            f"[ToolTrain] vocab {old_vocab} -> {tokenizer.vocab_size}, "
+            f"max_seq_len={config['max_seq_len']}, params={model.num_parameters():,}"
+        )
+    else:
+        mf.set_default_dtype(np.float32 if args.dtype == "float32" else np.float64)
+        if args.tokenizer == "char":
+            tokenizer = CharTokenizer().train(texts, added_tokens=TOOL_TOKENS)
+        else:
+            tokenizer = BPETokenizer().train(texts, vocab_size=args.vocab_size or 1024, min_freq=2)
+            tokenizer.add_tokens(TOOL_TOKENS)
+        n_kv_heads = args.kv_heads if args.kv_heads else args.heads
+        config = {
+            "vocab_size": tokenizer.vocab_size,
+            "dim": args.dim,
+            "n_layers": args.layers,
+            "n_heads": args.heads,
+            "n_kv_heads": n_kv_heads,
+            "ffn_dim": args.ffn_dim,
+            "max_seq_len": args.seq_len,
+            "attn_block_size": args.attn_block_size,
+            "dtype": args.dtype,
+            "optimizer": args.optimizer,
+            "tokenizer_type": tokenizer.tokenizer_type,
+        }
+        model = build_model_from_config(config)
+        print(
+            f"[ToolTrain] GPTModel(vocab={tokenizer.vocab_size}, dim={args.dim}, layers={args.layers}, "
+            f"heads={args.heads}, kv_heads={n_kv_heads}, ffn={args.ffn_dim}, seq={args.seq_len}) "
+            f"-> {model.num_parameters():,} params"
+        )
+    config["chat_template"] = "tool_v1"
+    config["tool_names"] = ALL_TOOL_NAMES
+
+    # 3. Dataset with per-segment loss masks
+    seq_len = int(config["max_seq_len"])
+    dataset = ChatSFTDataset(data_path, tokenizer, seq_len=seq_len, val_ratio=args.val_ratio)
+    print(
+        f"[ToolTrain] {len(dataset.train_samples)} train / {len(dataset.val_samples)} val conversations | "
+        f"longest={dataset.max_len} tokens | dropped(>{seq_len})={dataset.num_dropped}"
+    )
+
+    optimizer = _make_optimizer(args.optimizer, model.named_parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    scheduler = mf.CosineWarmupScheduler(
+        optimizer, max_lr=args.lr, min_lr=args.lr * 0.1, warmup_steps=args.warmup_steps, total_steps=args.steps
+    )
+    ema = mf.ModelEMA(model, decay=args.ema_decay) if args.ema_decay > 0.0 else None
+
+    def _val_loss() -> float:
+        losses: List[float] = []
+
+        def _run() -> None:
+            with mf.no_grad():
+                for i, (x, y) in enumerate(dataset.iter_val_batches(args.batch_size)):
+                    if i >= args.val_batches:
+                        break
+                    losses.append(float(mf.cross_entropy_loss(model(x), y, ignore_index=IGNORE_INDEX).data))
+
+        model.eval()
+        if ema is not None:
+            with ema.apply_to(model):
+                _run()
+        else:
+            _run()
+        model.train()
+        return float(np.mean(losses))
+
+    # 4. Training loop
+    best_val_loss = float("inf")
+    best_dir, last_dir = out_dir / "best", out_dir / "last"
+    print(f"[ToolTrain] steps={args.steps} | opt={args.optimizer} | bs={args.batch_size} | lr={args.lr}")
+    t_start = time.perf_counter()
+    tokens_done = 0
+    model.train()
+
+    for step in range(1, args.steps + 1):
+        lr = scheduler.step()
+        optimizer.zero_grad()
+        x, y = dataset.sample_batch(args.batch_size, split="train", rng=rng)
+        tokens_done += int(x.size)
+        loss = mf.cross_entropy_loss(model(x), y, ignore_index=IGNORE_INDEX)
+        loss_val = float(loss.data)
+        loss.backward()
+        del loss
+        grad_norm = mf.clip_grad_norm_(model.parameters(), args.grad_clip)
+        optimizer.step()
+        if ema is not None:
+            ema.update(model)
+
+        is_eval = (step % args.eval_every == 0) or (step == args.steps)
+        if step % args.log_every == 0 or step == 1 or is_eval:
+            tok_s = tokens_done / max(1e-6, time.perf_counter() - t_start)
+            line = f"  step {step:4d}/{args.steps} | train_loss={loss_val:.4f} | gnorm={grad_norm:.2f} | lr={lr:.2e}"
+            if is_eval:
+                val_loss = _val_loss()
+                marker = ""
+                if val_loss < best_val_loss:
+                    best_val_loss = val_loss
+                    save_checkpoint(best_dir, model, tokenizer, config, ema=ema, step=step, best_val_loss=best_val_loss)
+                    marker = " *BEST*"
+                line += f" | val_loss={val_loss:.4f}{marker}"
+            print(f"{line} | {tok_s:,.0f} tok/s")
+
+            if is_eval and args.sample_prompt:
+                history = [
+                    {"role": "system", "content": format_system_prompt(ALL_TOOL_NAMES)},
+                    {"role": "user", "content": args.sample_prompt},
+                ]
+                if ema is not None:
+                    with ema.apply_to(model):
+                        answer, events = run_agent(model, tokenizer, history, ALL_TOOL_NAMES, max_rounds=2)
+                else:
+                    answer, events = run_agent(model, tokenizer, history, ALL_TOOL_NAMES, max_rounds=2)
+                print(f"    [Sample] 用户：{args.sample_prompt}")
+                _print_agent_events(events)
+                print(f"    [Sample] 助手：{answer}")
+                model.train()
+
+        if step % 10 == 0:
+            gc.collect()
+
+    save_checkpoint(last_dir, model, tokenizer, config, ema=ema, step=args.steps, best_val_loss=best_val_loss)
+    print(
+        f"[ToolTrain Done] {args.steps} steps in {time.perf_counter() - t_start:.1f}s | "
+        f"best_val_loss={best_val_loss:.4f} | saved: {best_dir} & {last_dir}"
+    )
+
+    # 5. End-to-end agent evaluation on held-out conversations with real tool execution
+    if args.eval_agent_samples > 0:
+        best_model, best_tok, _, _, _ = load_checkpoint(best_dir, use_ema=True)
+        metrics = evaluate_tool_agent(best_model, best_tok, dataset.val_records, max_samples=args.eval_agent_samples)
+        print(
+            f"[ToolEval] best/ on {int(metrics['n'])} held-out conversations | "
+            f"tool_select_acc={metrics['tool_select_acc']:.1%} | json_valid={metrics['json_valid']:.1%} | "
+            f"answer_grounded={metrics['answer_grounded']:.1%}"
+        )
+
+
+def cmd_agent(args: argparse.Namespace) -> None:
+    model, tokenizer, config, _, _ = load_checkpoint(args.ckpt, use_ema=args.use_ema)
+    if not tokenizer.has_tool_tokens():
+        raise SystemExit(f"{args.ckpt} 不含工具调用 token，请先用 tool-train 训练。")
+    if args.tools is None:
+        tools = list(config.get("tool_names", ALL_TOOL_NAMES))
+    else:
+        tools = [t.strip() for t in args.tools.split(",") if t.strip()]
+    unknown = [t for t in tools if t not in TOOLS]
+    if unknown:
+        raise SystemExit(f"未知工具：{unknown}（可选：{ALL_TOOL_NAMES}）")
+    system = {"role": "system", "content": format_system_prompt(tools)}
+    max_ctx = int(config["max_seq_len"])
+
+    def _ask(history: List[Dict], question: str) -> None:
+        history.append({"role": "user", "content": question})
+        # Drop the oldest exchanges (keeping the system prompt) until the prompt fits
+        while len(encode_chat(history, tokenizer, add_generation_prompt=True)[0]) + args.max_new_tokens > max_ctx:
+            user_idx = [i for i, m in enumerate(history) if m["role"] == "user"]
+            if len(user_idx) < 2:
+                break
+            del history[user_idx[0] : user_idx[1]]
+        answer, events = run_agent(
+            model, tokenizer, history, tools,
+            max_rounds=args.max_rounds,
+            max_new_tokens=args.max_new_tokens,
+            temperature=args.temperature,
+            top_k=args.top_k,
+            top_p=args.top_p,
+            constrain=not args.no_constrain,
+        )
+        _print_agent_events(events)
+        print(f"助手：{answer}")
+
+    if args.prompt:
+        print(f"用户：{args.prompt}")
+        _ask([system], args.prompt)
+        return
+
+    print(
+        f"已加载工具调用模型 ({args.ckpt}, {model.num_parameters():,} params)。可用工具：{tools or '无'}\n"
+        f"输入内容开始对话；clear 清空历史；exit / quit 退出。"
+    )
+    history: List[Dict] = [system]
+    while True:
+        try:
+            question = input("\n用户：").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n已退出。")
+            break
+        if not question:
+            continue
+        if question.lower() in {"exit", "quit", "q"}:
+            print("已退出。")
+            break
+        if question.lower() == "clear":
+            history = [system]
+            print("（已清空对话历史）")
+            continue
+        _ask(history, question)
+
+
+# ---------------------------------------------------------------------------
 # CLI Entry Point
 # ---------------------------------------------------------------------------
 
@@ -790,6 +1073,63 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat.add_argument("--use-ema", action="store_true", default=True)
     p_chat.add_argument("--no-use-ema", action="store_false", dest="use_ema")
     p_chat.set_defaults(func=cmd_chat)
+
+    # --- tool-data ---
+    p_td = sub.add_parser("tool-data", help="Synthesize multi-turn tool-calling SFT data (JSONL)")
+    p_td.add_argument("--out", type=str, default=str(_THIS_DIR / "data" / "zh_tool_sft.jsonl"), help="Output JSONL path")
+    p_td.add_argument("--num-samples", type=int, default=6000, help="Number of conversations")
+    p_td.add_argument("--seed", type=int, default=42, help="Random seed")
+    p_td.set_defaults(func=cmd_tool_data)
+
+    # --- tool-train ---
+    p_tt = sub.add_parser("tool-train", help="Train tool calling (from scratch or extending --base-ckpt)")
+    p_tt.add_argument("--data", type=str, default=None, help="Tool-calling chat JSONL (omit to synthesize)")
+    p_tt.add_argument("--num-samples", type=int, default=6000, help="Conversations to synthesize if --data omitted")
+    p_tt.add_argument("--out-dir", type=str, default=str(_THIS_DIR / "zh_tool_ckpt"), help="Output checkpoint root dir")
+    p_tt.add_argument("--base-ckpt", type=str, default=None, help="Optional pretrained/SFT checkpoint to extend")
+    p_tt.add_argument("--use-ema", action="store_true", default=True, help="Start from base EMA weights if available")
+    p_tt.add_argument("--no-use-ema", action="store_false", dest="use_ema")
+    p_tt.add_argument("--tokenizer", choices=["char", "bpe"], default="char", help="Tokenizer type when training fresh")
+    p_tt.add_argument("--vocab-size", type=int, default=0, help="BPE vocab size when training fresh (0 = 1024)")
+    p_tt.add_argument("--dim", type=int, default=128, help="Model embedding dimension")
+    p_tt.add_argument("--layers", type=int, default=4, help="Number of Transformer blocks")
+    p_tt.add_argument("--heads", type=int, default=4, help="Number of query attention heads")
+    p_tt.add_argument("--kv-heads", type=int, default=2, help="Number of KV heads for GQA (0 = same as --heads)")
+    p_tt.add_argument("--ffn-dim", type=int, default=256, help="SwiGLU hidden dimension")
+    p_tt.add_argument("--seq-len", type=int, default=256, help="Context length (tool traces need >= 256)")
+    p_tt.add_argument("--attn-block-size", type=int, default=16, help="FlashAttention-2 tile size")
+    p_tt.add_argument("--dtype", choices=["float32", "float64"], default="float32", help="Compute dtype")
+    p_tt.add_argument("--optimizer", choices=["muon", "adamw"], default="muon", help="Optimizer")
+    p_tt.add_argument("--lr", type=float, default=4e-3, help="Peak learning rate (use ~1e-3 with --base-ckpt)")
+    p_tt.add_argument("--weight-decay", type=float, default=0.01, help="Decoupled weight decay")
+    p_tt.add_argument("--warmup-steps", type=int, default=50, help="Linear warmup steps")
+    p_tt.add_argument("--steps", type=int, default=1500, help="Training steps")
+    p_tt.add_argument("--batch-size", type=int, default=16, help="Batch size")
+    p_tt.add_argument("--grad-clip", type=float, default=1.0, help="Max global grad norm")
+    p_tt.add_argument("--ema-decay", type=float, default=0.98, help="ModelEMA decay (0 disables EMA)")
+    p_tt.add_argument("--val-ratio", type=float, default=0.05, help="Validation split fraction")
+    p_tt.add_argument("--val-batches", type=int, default=6, help="Validation batches per eval")
+    p_tt.add_argument("--log-every", type=int, default=25, help="Print train loss every N steps")
+    p_tt.add_argument("--eval-every", type=int, default=250, help="Evaluate & run a sample agent turn every N steps")
+    p_tt.add_argument("--sample-prompt", type=str, default="12乘以7再加5是多少？", help="Agent preview question")
+    p_tt.add_argument("--eval-agent-samples", type=int, default=60, help="Held-out conversations for final agent eval")
+    p_tt.add_argument("--seed", type=int, default=42, help="Random seed")
+    p_tt.set_defaults(func=cmd_tool_train)
+
+    # --- agent ---
+    p_ag = sub.add_parser("agent", help="Run the tool-calling agent loop (single prompt or interactive)")
+    p_ag.add_argument("--ckpt", type=str, required=True, help="Tool-trained checkpoint directory")
+    p_ag.add_argument("--prompt", type=str, default=None, help="Single question (omit for interactive REPL)")
+    p_ag.add_argument("--tools", type=str, default=None, help="Comma-separated tools to expose (default: all; '' = none)")
+    p_ag.add_argument("--max-rounds", type=int, default=4, help="Max tool calls per user turn")
+    p_ag.add_argument("--max-new-tokens", type=int, default=96, help="Max tokens per generation round")
+    p_ag.add_argument("--temperature", type=float, default=0.0, help="Sampling temperature (0 = greedy)")
+    p_ag.add_argument("--top-k", type=int, default=0)
+    p_ag.add_argument("--top-p", type=float, default=1.0)
+    p_ag.add_argument("--no-constrain", action="store_true", help="Disable tool-name constrained decoding")
+    p_ag.add_argument("--use-ema", action="store_true", default=True)
+    p_ag.add_argument("--no-use-ema", action="store_false", dest="use_ema")
+    p_ag.set_defaults(func=cmd_agent)
 
     return parser
 
