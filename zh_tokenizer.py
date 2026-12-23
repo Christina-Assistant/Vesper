@@ -16,7 +16,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 
 SPECIAL_TOKENS: List[str] = ["<PAD>", "<BOS>", "<EOS>", "<SEP>", "<UNK>"]
@@ -25,6 +25,22 @@ BOS_ID = 1
 EOS_ID = 2
 SEP_ID = 3
 UNK_ID = 4
+
+# Agent / tool-calling role markers. Kept separate from SPECIAL_TOKENS so that
+# BPETokenizer.BYTE_OFFSET (and every previously saved tokenizer) stays unchanged;
+# they are appended to the vocab via `add_tokens` and always map to a single ID.
+SYS_TOKEN = "<SYS>"
+USER_TOKEN = "<USER>"
+ASSIST_TOKEN = "<ASSIST>"
+TOOL_CALL_TOKEN = "<TOOL_CALL>"
+TOOL_CALL_END_TOKEN = "</TOOL_CALL>"
+TOOL_RESULT_TOKEN = "<TOOL_RESULT>"
+TOOL_RESULT_END_TOKEN = "</TOOL_RESULT>"
+TOOL_TOKENS: List[str] = [
+    SYS_TOKEN, USER_TOKEN, ASSIST_TOKEN,
+    TOOL_CALL_TOKEN, TOOL_CALL_END_TOKEN,
+    TOOL_RESULT_TOKEN, TOOL_RESULT_END_TOKEN,
+]
 
 
 class BaseTokenizer:
@@ -60,6 +76,22 @@ class BaseTokenizer:
     def decode(self, ids: Iterable[int], skip_special: bool = True) -> str:
         raise NotImplementedError
 
+    def add_tokens(self, tokens: Iterable[str]) -> int:
+        """Append tokens missing from the vocab (new IDs go at the end). Returns count added."""
+        raise NotImplementedError
+
+    def added_token_id(self, token: str) -> int:
+        """ID of an added marker token such as <TOOL_CALL>; raises KeyError if absent."""
+        raise NotImplementedError
+
+    def has_tool_tokens(self) -> bool:
+        try:
+            for tok in TOOL_TOKENS:
+                self.added_token_id(tok)
+        except KeyError:
+            return False
+        return True
+
     def save(self, path: Union[str, Path]) -> None:
         raise NotImplementedError
 
@@ -89,23 +121,38 @@ class CharTokenizer(BaseTokenizer):
         texts: Iterable[str],
         min_freq: int = 1,
         max_vocab_size: Optional[int] = None,
+        added_tokens: Optional[Sequence[str]] = None,
     ) -> "CharTokenizer":
         counts: Counter = Counter()
         for text in texts:
             counts.update(text)
 
+        added = [t for t in (added_tokens or []) if t not in SPECIAL_TOKENS]
         # Sort by frequency descending, then codepoint ascending for deterministic vocab
         candidates = [
             ch for ch, freq in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
             if freq >= min_freq and ch not in SPECIAL_TOKENS
         ]
         if max_vocab_size is not None:
-            limit = max(0, max_vocab_size - len(SPECIAL_TOKENS))
+            limit = max(0, max_vocab_size - len(SPECIAL_TOKENS) - len(added))
             candidates = candidates[:limit]
 
-        self.id_to_token = list(SPECIAL_TOKENS) + candidates
+        self.id_to_token = list(SPECIAL_TOKENS) + added + candidates
         self.token_to_id = {tok: i for i, tok in enumerate(self.id_to_token)}
         return self
+
+    def add_tokens(self, tokens: Iterable[str]) -> int:
+        n = 0
+        for tok in tokens:
+            if tok not in self.token_to_id:
+                self.token_to_id[tok] = len(self.id_to_token)
+                self.id_to_token.append(tok)
+                n += 1
+        return n
+
+    def added_token_id(self, token: str) -> int:
+        # Multi-char entries (other than SPECIAL_TOKENS) can only come from add_tokens/added_tokens
+        return self.token_to_id[token]
 
     def encode(self, text: str, add_bos: bool = False, add_eos: bool = False) -> List[int]:
         ids: List[int] = []
@@ -128,7 +175,8 @@ class CharTokenizer(BaseTokenizer):
                 continue
             if 0 <= i < n:
                 tok = self.id_to_token[i]
-                if skip_special and tok == "<UNK>":
+                # Every multi-char entry is <UNK> or an added marker such as <TOOL_CALL>
+                if skip_special and len(tok) > 1:
                     continue
                 out.append(tok)
         return "".join(out)
@@ -160,17 +208,37 @@ class BPETokenizer(BaseTokenizer):
     - IDs 0..4: special tokens (<PAD>, <BOS>, <EOS>, <SEP>, <UNK>)
     - IDs 5..260: raw UTF-8 bytes 0..255 (guarantees zero OOV for any Chinese/Unicode text)
     - IDs 261..: learned BPE merges
+    - IDs after merges: added marker tokens (e.g. <TOOL_CALL>), see `add_tokens`
     """
 
     tokenizer_type = "bpe"
     BYTE_OFFSET = len(SPECIAL_TOKENS)
     BASE_VOCAB_SIZE = len(SPECIAL_TOKENS) + 256
 
-    def __init__(self, merges: Optional[List[Tuple[int, int]]] = None):
+    def __init__(
+        self,
+        merges: Optional[List[Tuple[int, int]]] = None,
+        added_tokens: Optional[List[str]] = None,
+    ):
         self.merges: List[Tuple[int, int]] = list(merges) if merges else []
+        self.added_tokens: List[str] = list(added_tokens) if added_tokens else []
         self._merge_ranks: Dict[Tuple[int, int], int] = {}
         self._id_to_bytes: Dict[int, bytes] = {}
         self._rebuild_tables()
+
+    def add_tokens(self, tokens: Iterable[str]) -> int:
+        n = 0
+        for tok in tokens:
+            if tok not in self.added_tokens:
+                self.added_tokens.append(tok)
+                n += 1
+        return n
+
+    def added_token_id(self, token: str) -> int:
+        try:
+            return self.BASE_VOCAB_SIZE + len(self.merges) + self.added_tokens.index(token)
+        except ValueError:
+            raise KeyError(token) from None
 
     def _rebuild_tables(self) -> None:
         self._id_to_bytes = {
@@ -184,7 +252,7 @@ class BPETokenizer(BaseTokenizer):
 
     @property
     def vocab_size(self) -> int:
-        return self.BASE_VOCAB_SIZE + len(self.merges)
+        return self.BASE_VOCAB_SIZE + len(self.merges) + len(self.added_tokens)
 
     @staticmethod
     def _apply_merge_to_seq(seq: Tuple[int, ...], pair: Tuple[int, int], new_id: int) -> Tuple[int, ...]:
@@ -286,11 +354,16 @@ class BPETokenizer(BaseTokenizer):
     def decode(self, ids: Iterable[int], skip_special: bool = True) -> str:
         buf = bytearray()
         special_ids = {PAD_ID, BOS_ID, EOS_ID, SEP_ID, UNK_ID}
+        added_base = self.BASE_VOCAB_SIZE + len(self.merges)
         for idx in ids:
             i = int(idx)
             if i in special_ids:
                 if not skip_special:
                     buf.extend(SPECIAL_TOKENS[i].encode("utf-8"))
+                continue
+            if 0 <= i - added_base < len(self.added_tokens):
+                if not skip_special:
+                    buf.extend(self.added_tokens[i - added_base].encode("utf-8"))
                 continue
             piece = self._id_to_bytes.get(i)
             if piece is not None:
@@ -304,13 +377,14 @@ class BPETokenizer(BaseTokenizer):
             "type": self.tokenizer_type,
             "special_tokens": SPECIAL_TOKENS,
             "merges": [[a, b] for a, b in self.merges],
+            "added_tokens": self.added_tokens,
         }
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     @classmethod
     def from_dict(cls, data: Dict) -> "BPETokenizer":
         merges = [(int(a), int(b)) for a, b in data["merges"]]
-        return cls(merges=merges)
+        return cls(merges=merges, added_tokens=data.get("added_tokens", []))
 
 
 def load_tokenizer(path: Union[str, Path]) -> BaseTokenizer:
