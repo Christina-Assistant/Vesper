@@ -1290,11 +1290,16 @@ class GPTModel(Module):
         top_p: float = 1.0,
         repetition_penalty: float = 1.0,
         stop_token_id: Optional[int] = None,
+        stop_token_ids: Optional[Iterable[int]] = None,
+        logits_processor: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None,
     ) -> np.ndarray:
         """
         Autoregressive generation with incremental KV-Cache, repetition penalty,
         stop-token early exit, sliding-window fallback, and Top-k / Top-p sampling.
           - temperature == 0.0 uses deterministic greedy decoding.
+          - stop_token_ids: any of these ends generation (merged with stop_token_id).
+          - logits_processor(tokens, logits) -> logits: hook for constrained decoding,
+            e.g. masking disallowed tokens to -inf before sampling.
         """
         self.eval()
         max_ctx = self.rope.cos.shape[2]
@@ -1302,11 +1307,16 @@ class GPTModel(Module):
         if tokens.shape[1] > max_ctx:
             tokens = tokens[:, -max_ctx:]
         cache = KVCache(self.n_layers)
+        stops = set(int(t) for t in stop_token_ids) if stop_token_ids is not None else set()
+        if stop_token_id is not None:
+            stops.add(int(stop_token_id))
 
         with no_grad():
             # Prefill prompt in one pass
             logits = self.forward(tokens, kv_cache=cache).data[:, -1, :]
             for _ in range(max_new_tokens):
+                if logits_processor is not None:
+                    logits = logits_processor(tokens, logits)
                 next_tok = _sample_next_token(
                     logits,
                     temperature=temperature,
@@ -1316,7 +1326,7 @@ class GPTModel(Module):
                     repetition_penalty=repetition_penalty,
                 )
                 tokens = np.concatenate([tokens, next_tok], axis=1)
-                if stop_token_id is not None and tokens.shape[0] == 1 and int(next_tok[0, 0]) == stop_token_id:
+                if stops and tokens.shape[0] == 1 and int(next_tok[0, 0]) in stops:
                     break
                 if cache.seq_len >= max_ctx:
                     # Slide context window cleanly when reaching max_seq_len
