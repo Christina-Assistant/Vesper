@@ -32,7 +32,38 @@
   0.0
 
   # 命令行交互聊天
-  python C:/log/train_zh_lm.py chat --ckpt C:/log/zh_lm_sft/last 为了尽可能展示算法与数值计算能力，这个框架没有套壳 PyTorch，而是从底层推导并实现了现代大模型训练中的核心算法：
+  python C:/log/train_zh_lm.py chat --ckpt C:/log/zh_lm_sft/last
+
+  ⑤ 工具调用（Tool Calling）：合成数据 → 训练 → agent 循环
+  ▎ 内置 3 个安全工具：calc(expr) 计算数学表达式（AST 白名单，不使用 eval）、now() 查询当前日期时间、str_len(text) 统计字数。
+  ▎ 对话模板：<SYS>工具列表 <USER>问题 <ASSIST><TOOL_CALL>{"name":...,"arguments":{...}}</TOOL_CALL>
+  ▎           <TOOL_RESULT>结果</TOOL_RESULT> <ASSIST>回答<EOS>；只对助手输出（工具调用 JSON 与回答）计算 loss。
+
+  # 合成多轮工具调用训练数据（JSONL 每行 {"messages": [...], "meta": {...}}；训练时不传 --data 会自动合成）
+  python C:/log/vesper/train_zh_lm.py tool-data --out C:/log/vesper/data/zh_tool_sft.jsonl --num-samples 6000
+
+  # 从零训练工具调用模型（结束时自动在留出集上用真实工具评估 选工具准确率 / JSON 合法率 / 回答引用结果率）
+  python C:/log/vesper/train_zh_lm.py tool-train \
+    --data C:/log/vesper/data/zh_tool_sft.jsonl \
+    --dim 128 --layers 4 --heads 4 --kv-heads 2 --ffn-dim 256 --seq-len 256 \
+    --optimizer muon --batch-size 16 --steps 1500 --lr 4e-3 \
+    --out-dir C:/log/vesper/zh_tool_ckpt
+
+  # 或在已有预训练 / SFT 模型上继续训练（自动扩充词表与 Embedding，上下文可加长；建议调低学习率）
+  python C:/log/vesper/train_zh_lm.py tool-train \
+    --base-ckpt C:/log/zh_lm_sft/best --seq-len 256 --steps 1500 --lr 1e-3 \
+    --out-dir C:/log/vesper/zh_tool_ckpt
+
+  # 单次提问（模型输出 </TOOL_CALL> 时暂停 → 执行工具 → 回填 <TOOL_RESULT> → 继续生成）
+  python C:/log/vesper/train_zh_lm.py agent --ckpt C:/log/vesper/zh_tool_ckpt/best --prompt "12乘以7再加5是多少？"
+
+  # 交互式多轮对话（输入 clear 清空历史，exit 退出）
+  python C:/log/vesper/train_zh_lm.py agent --ckpt C:/log/vesper/zh_tool_ckpt/best
+
+  ▎ --tools calc,now 只开放部分工具（--tools "" 表示无工具，模型应拒绝而不是乱调用）；
+  ▎ --no-constrain 关闭约束解码（默认在 <TOOL_CALL> 后强制输出合法的 {"name":"<已开放工具>",... 前缀）。
+
+为了尽可能展示算法与数值计算能力，这个框架没有套壳 PyTorch，而是从底层推导并实现了现代大模型训练中的核心算法：
 
   核心算法亮点
 
