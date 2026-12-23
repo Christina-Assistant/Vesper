@@ -1,6 +1,6 @@
 use std::{
     fs,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -547,7 +547,7 @@ fn split_into_chunks(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{env, time::SystemTime};
+    use std::{env, net::Ipv6Addr, time::SystemTime};
 
     #[test]
     fn chunks_are_overlapped_and_unicode_safe() {

@@ -51,21 +51,94 @@ def load_model():
     return model, tokenizer
 
 
-def generate(model, tokenizer, request):
-    messages = request["messages"]
-    if not messages or any(
-        message.get("role") not in {"system", "user", "assistant"}
-        or not isinstance(message.get("content"), str)
-        for message in messages
-    ):
-        raise ValueError("messages must contain role/content pairs")
+ALLOWED_ROLES = {"system", "user", "assistant", "tool"}
 
+
+def normalize_messages(messages):
+    """把 OpenAI 风格的消息转成 Qwen 聊天模板需要的结构。
+
+    - assistant 可以带 tool_calls，arguments 在模板里必须是 JSON 对象（不是字符串）；
+    - tool 消息是工具执行结果，模板会自动包成 <tool_response>...</tool_response>；
+    - content 为 None（只发 tool_calls 的 assistant 消息）按空串处理。
+    """
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("messages must contain at least one item")
+
+    normalized = []
+    for message in messages:
+        if not isinstance(message, dict):
+            raise ValueError("each message must be an object")
+        role = message.get("role")
+        if role not in ALLOWED_ROLES:
+            raise ValueError("message role must be system, user, assistant, or tool")
+
+        content = message.get("content")
+        if content is None:
+            content = ""
+        if not isinstance(content, str):
+            raise ValueError("message content must be a string")
+
+        tool_calls = message.get("tool_calls")
+        if role == "assistant" and tool_calls:
+            if not isinstance(tool_calls, list):
+                raise ValueError("assistant tool_calls must be a list")
+            converted = []
+            for call in tool_calls:
+                if not isinstance(call, dict):
+                    raise ValueError("each tool call must be an object")
+                function = call.get("function") if isinstance(call.get("function"), dict) else call
+                name = function.get("name")
+                if not isinstance(name, str) or not name:
+                    raise ValueError("tool call function name must be a non-empty string")
+                arguments = function.get("arguments", {})
+                if isinstance(arguments, str):
+                    try:
+                        arguments = json.loads(arguments) if arguments.strip() else {}
+                    except json.JSONDecodeError:
+                        arguments = {"_raw_arguments": arguments}
+                if not isinstance(arguments, dict):
+                    arguments = {"_value": arguments}
+                converted.append(
+                    {
+                        "type": "function",
+                        "function": {"name": name, "arguments": arguments},
+                    }
+                )
+            normalized.append({"role": "assistant", "content": content, "tool_calls": converted})
+        elif role == "tool":
+            normalized.append({"role": "tool", "content": content})
+        else:
+            normalized.append({"role": role, "content": content})
+    return normalized
+
+
+def normalize_tools(tools):
+    if tools is None:
+        return None
+    if not isinstance(tools, list):
+        raise ValueError("tools must be a list")
+    if not tools:
+        return None
+    for tool in tools:
+        if not isinstance(tool, dict):
+            raise ValueError("each tool must be an object")
+    return tools
+
+
+def generate(model, tokenizer, request):
+    messages = normalize_messages(request["messages"])
+    tools = normalize_tools(request.get("tools"))
+
+    template_kwargs = {}
+    if tools:
+        template_kwargs["tools"] = tools
     encoded = tokenizer.apply_chat_template(
         messages,
         tokenize=True,
         add_generation_prompt=True,
         return_tensors="pt",
         return_dict=True,
+        **template_kwargs,
     )
     input_device = model.get_input_embeddings().weight.device
     encoded = {name: tensor.to(input_device) for name, tensor in encoded.items()}

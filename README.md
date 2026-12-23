@@ -93,12 +93,17 @@ CREATE DATABASE vesper_knowledge
   COLLATE utf8mb4_0900_ai_ci;
 ```
 
-Set `VESPER_MYSQL_URL` to a MySQL connection URL before starting the API. The
-API creates its tables automatically; the MySQL account needs table create,
-read, insert, and delete permissions:
+To enable MySQL, put the connection URL in `mysql-url.local` in the project root.
+This local config file is git-ignored; for example:
+
+```text
+mysql://<user>:<password>@127.0.0.1:3306/vesper_knowledge
+```
+
+The API creates its tables automatically; the MySQL account needs table create,
+read, insert, and delete permissions. Start the API with:
 
 ```powershell
-$env:VESPER_MYSQL_URL = "mysql://<user>:<password>@127.0.0.1:3306/vesper_knowledge"
 $env:VESPER_INGEST_ROOT = "C:\Vesper-model\knowledge_sources"
 $env:VESPER_INGEST_TOKEN = "<a long random local token>"
 cargo run --bin vesper-api
@@ -205,7 +210,52 @@ $env:ANTHROPIC_MODEL = "vesper"
 claude
 ```
 
-This is protocol compatibility for text generation, not full Claude Code agent
-support: the current Vesper model was not trained for tool calls, so file editing,
-terminal, and other Claude Code tools may not work. The listener is localhost-only
-by default; do not bind it publicly without authentication and access controls.
+This is protocol compatibility for text generation. 工具调用（`tools` → `tool_use` /
+`tool_result`）已经支持协议转换，但当前 Vesper adapter 是用代码/知识库数据 LoRA 微调的
+1.5B 模型，零样本能调用单个简单工具，复杂多轮的文件编辑/终端任务仍可能不稳定，真要用
+Claude Code 建议用工具调用数据继续微调，或改用 `VESPER_BACKEND=openai`。The listener is
+localhost-only by default; do not bind it publicly without authentication and access controls.
+
+### Tool calling（工具调用）
+
+本地模型现在支持三种用法（协议转换在 Rust API，Qwen `<tools>` / `<tool_call>` 模板在
+`training/inference_worker.py`）：
+
+1. **OpenAI `/v1/chat/completions`（客户端执行工具）**
+   请求带 `tools: [{"type":"function","function":{"name":"calc","description":"...","parameters":{...}}}]`。
+   模型输出会被解析为 `message.tool_calls`（`arguments` 是 JSON 字符串）并返回
+   `finish_reason: "tool_calls"`；客户端执行后把 `{"role":"assistant","content":"","tool_calls":[...]}` 和
+   `{"role":"tool","tool_call_id":"...","content":"..."}` 放进 `messages` 发起第二轮即可。
+   `tool_choice: "none"` 或 `{"type":"none"}` 会关闭工具。
+
+2. **Anthropic `/v1/messages`（Claude Code 协议）**
+   `tools` 的 `input_schema` 会转成 Qwen 工具定义；`assistant` 里的 `tool_use` 块与
+   `user` 里的 `tool_result` 块会还原成 Qwen 的 `tool_calls` / `tool` 消息；模型输出返回
+   `content: [{"type":"tool_use","id":"...","name":"...","input":{...}}]` 和 `stop_reason: "tool_use"`。
+   `stream: true` 时，带 `tools` 的请求会发送 `content_block_start(tool_use)` /
+   `content_block_delta(input_json_delta)` / `content_block_stop` 事件。
+
+3. **服务端工具执行**
+   - `GET /v1/tools`：列出当前注册的本地工具（OpenAI tools 格式）。
+   - `POST /v1/agent`：服务端循环：模型发 tool_call → 本地执行 → 回填 `tool` 消息 → 继续生成。
+     请求字段：`messages`、`tools`（允许的工具名列表，可省略）、`max_steps`（默认 4，上限 8）、
+     `max_tokens`、`temperature`、`top_p`。
+   - 内置工具：`calc`（安全递归下降算术求值，不使用 eval）、`now`（Unix 时间戳 + UTC 时间）。
+   - 设置 `VESPER_WORKSPACE`（例如 `F:\AI\Vesper`）后会额外注册沙箱文件工具
+     `list_files` / `read_file` / `write_file`（仅限该目录内、单文件 1 MiB）。
+
+PowerShell 启动与演示：
+
+```powershell
+$env:VESPER_WORKSPACE = "F:\AI\Vesper"   # 可选：启用文件工具
+cargo run --bin vesper-api
+
+# 另开一个终端：
+py training\tool_demo.py                 # 依次演示 /v1/tools、chat/completions、messages、agent
+py -m unittest training/test_inference_worker.py
+```
+
+> 提示：当前 1.5B adapter 零样本下会输出 `{"name":"calc","arguments":{...}}`（有时省略
+> `<tool_call>` 标签），解析器两种形式都接受；拿到 `<tool_response>` 后模型容易直接 EOS，
+> API 会在有工具结果时自动在 system 提示后追加「根据工具结果回答用户」。如果要做稳定的
+> 多工具/多轮调用，建议用 Qwen 工具调用格式的 SFT 数据继续 LoRA 微调。

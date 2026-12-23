@@ -41,6 +41,26 @@ impl ToolRegistry {
         Ok(registry)
     }
 
+    /// 只有无副作用的 `calc` / `now`，不需要配置 workspace。
+    pub fn with_builtin_tools() -> Self {
+        let mut registry = Self::default();
+        registry
+            .register(CalcTool)
+            .expect("calc tool registration cannot fail");
+        registry
+            .register(NowTool)
+            .expect("now tool registration cannot fail");
+        registry
+    }
+
+    /// 文件工具（沙箱在 workspace 内）+ 内置工具。
+    pub fn with_workspace_tools(workspace: impl AsRef<Path>) -> Result<Self> {
+        let mut registry = Self::with_file_tools(workspace)?;
+        registry.register(CalcTool)?;
+        registry.register(NowTool)?;
+        Ok(registry)
+    }
+
     pub fn register<T: Tool + 'static>(&mut self, tool: T) -> Result<()> {
         let name = tool.name();
         if name.is_empty()
@@ -228,6 +248,238 @@ impl Tool for WriteFile {
     }
 }
 
+/// `calc(expr)`：只用自写的递归下降解析器计算四则运算/括号/乘方，
+/// 不使用 `eval`，也不依赖外部表达式库。
+struct CalcTool;
+
+impl Tool for CalcTool {
+    fn name(&self) -> &'static str {
+        "calc"
+    }
+
+    fn description(&self) -> &'static str {
+        "Evaluate a basic arithmetic expression (+, -, *, /, %, ^, parentheses)."
+    }
+
+    fn parameters(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "expr": { "type": "string", "description": "Arithmetic expression, e.g. (12 * 7) + 5" }
+            },
+            "required": ["expr"],
+            "additionalProperties": false
+        })
+    }
+
+    fn execute(&self, arguments: Value) -> Result<Value> {
+        let expr = arguments
+            .get("expr")
+            .and_then(Value::as_str)
+            .context("expr must be a string")?;
+        let value = evaluate_expression(expr)?;
+        Ok(json!({ "expr": expr, "value": value }))
+    }
+}
+
+/// `now()`：返回当前 Unix 时间戳与 UTC 时间（不引入 chrono 依赖）。
+struct NowTool;
+
+impl Tool for NowTool {
+    fn name(&self) -> &'static str {
+        "now"
+    }
+
+    fn description(&self) -> &'static str {
+        "Return the current Unix timestamp and UTC date-time."
+    }
+
+    fn parameters(&self) -> Value {
+        json!({ "type": "object", "properties": {}, "additionalProperties": false })
+    }
+
+    fn execute(&self, _arguments: Value) -> Result<Value> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .context("system clock is before Unix epoch")?;
+        let secs = now.as_secs() as i64;
+        Ok(json!({ "unix": secs, "utc": format_utc(secs) }))
+    }
+}
+
+/// 公历日期换算（Howard Hinnant 的 civil_from_days 算法）。
+fn format_utc(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(86_400);
+    let rem = unix_secs.rem_euclid(86_400);
+    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn evaluate_expression(input: &str) -> Result<f64> {
+    if input.trim().is_empty() {
+        bail!("expr must not be empty");
+    }
+    if input.len() > 256 {
+        bail!("expr is too long");
+    }
+    let mut parser = ExprParser {
+        bytes: input.as_bytes(),
+        pos: 0,
+        depth: 0,
+    };
+    let value = parser.parse_expr()?;
+    parser.skip_ws();
+    if parser.pos != parser.bytes.len() {
+        bail!("unexpected character in expr at byte {}", parser.pos);
+    }
+    if !value.is_finite() {
+        bail!("result is not a finite number");
+    }
+    Ok(value)
+}
+
+struct ExprParser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    depth: u32,
+}
+
+impl ExprParser<'_> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.skip_ws();
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn enter(&mut self) -> Result<()> {
+        self.depth += 1;
+        if self.depth > 64 {
+            bail!("expr is nested too deeply");
+        }
+        Ok(())
+    }
+
+    fn parse_expr(&mut self) -> Result<f64> {
+        self.enter()?;
+        let mut value = self.parse_term()?;
+        loop {
+            match self.peek() {
+                Some(b'+') => {
+                    self.pos += 1;
+                    value += self.parse_term()?;
+                }
+                Some(b'-') => {
+                    self.pos += 1;
+                    value -= self.parse_term()?;
+                }
+                _ => break,
+            }
+        }
+        self.depth -= 1;
+        Ok(value)
+    }
+
+    fn parse_term(&mut self) -> Result<f64> {
+        let mut value = self.parse_unary()?;
+        loop {
+            match self.peek() {
+                Some(b'*') => {
+                    self.pos += 1;
+                    value *= self.parse_unary()?;
+                }
+                Some(b'/') => {
+                    self.pos += 1;
+                    let divisor = self.parse_unary()?;
+                    if divisor == 0.0 {
+                        bail!("division by zero");
+                    }
+                    value /= divisor;
+                }
+                Some(b'%') => {
+                    self.pos += 1;
+                    let divisor = self.parse_unary()?;
+                    if divisor == 0.0 {
+                        bail!("division by zero");
+                    }
+                    value %= divisor;
+                }
+                _ => break,
+            }
+        }
+        Ok(value)
+    }
+
+    fn parse_unary(&mut self) -> Result<f64> {
+        match self.peek() {
+            Some(b'-') => {
+                self.pos += 1;
+                Ok(-self.parse_unary()?)
+            }
+            Some(b'+') => {
+                self.pos += 1;
+                self.parse_unary()
+            }
+            _ => self.parse_power(),
+        }
+    }
+
+    fn parse_power(&mut self) -> Result<f64> {
+        let base = self.parse_primary()?;
+        if self.peek() == Some(b'^') {
+            self.pos += 1;
+            let exponent = self.parse_unary()?;
+            Ok(base.powf(exponent))
+        } else {
+            Ok(base)
+        }
+    }
+
+    fn parse_primary(&mut self) -> Result<f64> {
+        match self.peek() {
+            Some(b'(') => {
+                self.pos += 1;
+                let value = self.parse_expr()?;
+                if self.peek() != Some(b')') {
+                    bail!("missing closing parenthesis");
+                }
+                self.pos += 1;
+                Ok(value)
+            }
+            Some(byte) if byte.is_ascii_digit() || byte == b'.' => {
+                let start = self.pos;
+                while let Some(byte) = self.bytes.get(self.pos).copied() {
+                    if byte.is_ascii_digit() || byte == b'.' {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let text = std::str::from_utf8(&self.bytes[start..self.pos])
+                    .context("invalid number")?;
+                let value: f64 = text.parse().context("invalid number")?;
+                Ok(value)
+            }
+            Some(other) => bail!("unexpected character '{}' in expr", other as char),
+            None => bail!("unexpected end of expr"),
+        }
+    }
+}
+
 fn file_path_schema() -> Value {
     json!({
         "type": "object",
@@ -335,6 +587,65 @@ mod tests {
             )
             .is_err());
 
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn calc_tool_evaluates_expressions_safely() {
+        let registry = ToolRegistry::with_builtin_tools();
+        let value = registry
+            .call("calc", json!({ "expr": "(12 * 7) + 5" }))
+            .unwrap();
+        assert_eq!(value["value"], 89.0);
+
+        let power = registry
+            .call("calc", json!({ "expr": "2 ^ 3 ^ 2" }))
+            .unwrap();
+        assert_eq!(power["value"], 512.0);
+
+        let negative = registry
+            .call("calc", json!({ "expr": "-3 + 10 / 4" }))
+            .unwrap();
+        assert_eq!(negative["value"], -0.5);
+
+        assert!(registry
+            .call("calc", json!({ "expr": "1 / 0" }))
+            .is_err());
+        assert!(registry
+            .call("calc", json!({ "expr": "system('whoami')" }))
+            .is_err());
+        assert!(registry
+            .call("calc", json!({ "expr": "(1 + 2" }))
+            .is_err());
+    }
+
+    #[test]
+    fn now_tool_returns_unix_and_utc_fields() {
+        let registry = ToolRegistry::with_builtin_tools();
+        let value = registry.call("now", json!({})).unwrap();
+        assert!(value["unix"].as_i64().unwrap() > 1_700_000_000);
+        let utc = value["utc"].as_str().unwrap();
+        assert_eq!(utc.len(), 20);
+        assert!(utc.ends_with('Z'));
+    }
+
+    #[test]
+    fn format_utc_matches_known_timestamps() {
+        assert_eq!(format_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_utc(1_700_000_000), "2023-11-14T22:13:20Z");
+        assert_eq!(format_utc(1_798_035_600), "2026-12-23T14:20:00Z");
+    }
+
+    #[test]
+    fn workspace_registry_contains_file_and_builtin_tools() {
+        let workspace = test_workspace();
+        let registry = ToolRegistry::with_workspace_tools(&workspace).unwrap();
+        let names: Vec<_> = registry
+            .definitions()
+            .iter()
+            .map(|definition| definition["function"]["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, vec!["calc", "list_files", "now", "read_file", "write_file"]);
         fs::remove_dir_all(workspace).unwrap();
     }
 
