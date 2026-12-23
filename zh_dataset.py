@@ -20,7 +20,20 @@ from typing import Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-from zh_tokenizer import BaseTokenizer, BOS_ID, EOS_ID, PAD_ID, SEP_ID
+from zh_tokenizer import (
+    ASSIST_TOKEN,
+    BaseTokenizer,
+    BOS_ID,
+    EOS_ID,
+    PAD_ID,
+    SEP_ID,
+    SYS_TOKEN,
+    TOOL_CALL_END_TOKEN,
+    TOOL_CALL_TOKEN,
+    TOOL_RESULT_END_TOKEN,
+    TOOL_RESULT_TOKEN,
+    USER_TOKEN,
+)
 
 
 IGNORE_INDEX = -100
@@ -29,6 +42,85 @@ IGNORE_INDEX = -100
 def format_chat_prompt(prompt: str) -> str:
     """Canonical Chinese single-turn chat prompt format shared by SFT and inference."""
     return f"用户：{prompt.strip()}\n助手："
+
+
+# ---------------------------------------------------------------------------
+# Multi-turn Tool-Calling Chat Template
+# ---------------------------------------------------------------------------
+#
+#   <BOS><SYS>可用工具：...<USER>12乘以7是多少？
+#   <ASSIST><TOOL_CALL>{"name":"calc","arguments":{"expr":"12*7"}}</TOOL_CALL>
+#   <TOOL_RESULT>84</TOOL_RESULT>
+#   <ASSIST>计算结果是 84。<EOS>
+#
+# Only assistant-authored spans (answer text, <TOOL_CALL>...</TOOL_CALL>, <EOS>) are
+# trained; system / user / tool-result spans and role markers are masked, because the
+# model must read them but never learn to fabricate them. Role markers are emitted as
+# single IDs and message content is encoded as plain text, so a user typing the literal
+# string "<TOOL_CALL>" can never forge a marker.
+
+def format_tool_call(call: Dict) -> str:
+    """Canonical compact JSON for a tool call: {"name":...,"arguments":{...}}."""
+    payload = {"name": call["name"], "arguments": call.get("arguments") or {}}
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def encode_chat(
+    messages: Sequence[Dict],
+    tokenizer: BaseTokenizer,
+    add_generation_prompt: bool = False,
+) -> Tuple[List[int], List[bool]]:
+    """
+    Render a message list to token IDs plus a per-token `trainable` mask.
+
+    Message shapes:
+      {"role": "system" | "user", "content": str}
+      {"role": "assistant", "content": str}                     -> final answer, ends with <EOS>
+      {"role": "assistant", "tool_call": {"name", "arguments"}}  -> stops at </TOOL_CALL>
+      {"role": "tool", "content": str}                          -> tool execution result
+    """
+    ids: List[int] = [BOS_ID]
+    mask: List[bool] = [False]
+
+    def mark(token: str, train: bool = False) -> None:
+        ids.append(tokenizer.added_token_id(token))
+        mask.append(train)
+
+    def text(s: str, train: bool) -> None:
+        seg = tokenizer.encode(s, add_bos=False, add_eos=False)
+        ids.extend(seg)
+        mask.extend([train] * len(seg))
+
+    for m in messages:
+        role = m["role"]
+        if role == "system":
+            mark(SYS_TOKEN)
+            text(str(m["content"]).strip(), False)
+        elif role == "user":
+            mark(USER_TOKEN)
+            text(str(m["content"]).strip(), False)
+        elif role == "assistant":
+            mark(ASSIST_TOKEN)
+            content = str(m.get("content") or "").strip()
+            if content:
+                text(content, True)
+            if m.get("tool_call") is not None:
+                mark(TOOL_CALL_TOKEN, True)
+                text(format_tool_call(m["tool_call"]), True)
+                mark(TOOL_CALL_END_TOKEN, True)
+            else:
+                ids.append(EOS_ID)
+                mask.append(True)
+        elif role == "tool":
+            mark(TOOL_RESULT_TOKEN)
+            text(str(m["content"]).strip(), False)
+            mark(TOOL_RESULT_END_TOKEN)
+        else:
+            raise ValueError(f"Unknown chat role: {role!r}")
+
+    if add_generation_prompt:
+        mark(ASSIST_TOKEN)
+    return ids, mask
 
 
 def _read_text_file(path: Path) -> str:
@@ -276,6 +368,112 @@ class SFTDataset:
             xs = np.stack([c[0] for c in chunk], axis=0)
             ys = np.stack([c[1] for c in chunk], axis=0)
             yield xs, ys
+
+
+class ChatSFTDataset:
+    """
+    Multi-turn tool-calling SFT dataset. Each JSONL line: {"messages": [...], "meta": {...}}
+    (see `encode_chat` for message shapes; "meta" is optional and only used for evaluation).
+
+    Samples longer than `seq_len + 1` tokens are dropped rather than truncated, since a
+    cut-off tool call or answer would teach the model malformed output. Batches are padded
+    only to the longest sample in the batch, which keeps short Q&A steps cheap.
+    """
+
+    def __init__(
+        self,
+        jsonl_path: Union[str, Path],
+        tokenizer: BaseTokenizer,
+        seq_len: int = 256,
+        val_ratio: float = 0.05,
+    ):
+        if not tokenizer.has_tool_tokens():
+            raise ValueError("Tokenizer lacks tool marker tokens; call tokenizer.add_tokens(TOOL_TOKENS) first.")
+        self.tokenizer = tokenizer
+        self.seq_len = seq_len
+        records = load_chat_jsonl(jsonl_path)
+        if not records:
+            raise ValueError(f"No valid chat records found in {jsonl_path}")
+
+        encoded: List[Tuple[np.ndarray, np.ndarray]] = []
+        kept: List[Dict] = []
+        self.num_dropped = 0
+        for rec in records:
+            ids, mask = encode_chat(rec["messages"], tokenizer)
+            if len(ids) > seq_len + 1 or not any(mask):
+                self.num_dropped += 1
+                continue
+            inp = np.asarray(ids[:-1], dtype=np.int64)
+            tgt = np.asarray([tok if m else IGNORE_INDEX for tok, m in zip(ids[1:], mask[1:])], dtype=np.int64)
+            encoded.append((inp, tgt))
+            kept.append(rec)
+
+        if not encoded:
+            raise ValueError(f"All chat samples exceed seq_len={seq_len}; increase --seq-len.")
+
+        n_val = max(1, int(len(encoded) * val_ratio)) if (val_ratio > 0.0 and len(encoded) >= 4) else 0
+        if n_val > 0:
+            self.train_samples, self.val_samples = encoded[:-n_val], encoded[-n_val:]
+            self.val_records = kept[-n_val:]
+        else:
+            self.train_samples = self.val_samples = encoded
+            self.val_records = kept
+        self.max_len = max(len(x) for x, _ in encoded)
+
+    @staticmethod
+    def _collate(samples: Sequence[Tuple[np.ndarray, np.ndarray]]) -> Tuple[np.ndarray, np.ndarray]:
+        T = max(len(x) for x, _ in samples)
+        xs = np.full((len(samples), T), PAD_ID, dtype=np.int64)
+        ys = np.full((len(samples), T), IGNORE_INDEX, dtype=np.int64)
+        for i, (x, y) in enumerate(samples):
+            xs[i, : len(x)] = x
+            ys[i, : len(y)] = y
+        return xs, ys
+
+    def sample_batch(
+        self,
+        batch_size: int,
+        split: str = "train",
+        rng: Optional[np.random.Generator] = None,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        pool = self.train_samples if split == "train" else self.val_samples
+        if rng is None:
+            idxs = np.random.randint(0, len(pool), size=batch_size)
+        else:
+            idxs = rng.integers(0, len(pool), size=batch_size)
+        return self._collate([pool[int(i)] for i in idxs])
+
+    def iter_val_batches(self, batch_size: int) -> Iterator[Tuple[np.ndarray, np.ndarray]]:
+        pool = self.val_samples
+        for i in range(0, len(pool), batch_size):
+            yield self._collate(pool[i : i + batch_size])
+
+
+def load_chat_jsonl(path: Union[str, Path]) -> List[Dict]:
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"Chat JSONL file not found: {p}")
+    records: List[Dict] = []
+    for line in _read_text_file(p).splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        obj = json.loads(line)
+        if isinstance(obj.get("messages"), list) and obj["messages"]:
+            records.append(obj)
+    return records
+
+
+def chat_texts(records: Sequence[Dict]) -> List[str]:
+    """All plain text a chat dataset will feed the tokenizer (for building a char/BPE vocab)."""
+    out: List[str] = []
+    for rec in records:
+        for m in rec["messages"]:
+            if m.get("content"):
+                out.append(str(m["content"]))
+            if m.get("tool_call") is not None:
+                out.append(format_tool_call(m["tool_call"]))
+    return out
 
 
 # ---------------------------------------------------------------------------
