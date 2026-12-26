@@ -54,6 +54,9 @@ impl ToolRegistry {
             .register(CallAgentTool)
             .expect("call_agent tool registration cannot fail");
         registry
+            .register(CallAgentsTool)
+            .expect("call_agents tool registration cannot fail");
+        registry
     }
 
     /// 文件工具（沙箱在 workspace 内）+ 内置工具。
@@ -62,6 +65,7 @@ impl ToolRegistry {
         registry.register(CalcTool)?;
         registry.register(NowTool)?;
         registry.register(CallAgentTool)?;
+        registry.register(CallAgentsTool)?;
         Ok(registry)
     }
 
@@ -389,6 +393,148 @@ impl Tool for CallAgentTool {
     }
 }
 
+/// `call_agents(agents: [{name?, prompt, system?, model?}])`：并行派发多个子 agent 任务，
+/// 全部完成后按输入顺序返回结果；单个子 agent 失败时该项返回 `error` 而不影响其他项。
+struct CallAgentsTool;
+const MAX_PARALLEL_AGENTS: usize = 5;
+
+impl Tool for CallAgentsTool {
+    fn name(&self) -> &'static str {
+        "call_agents"
+    }
+
+    fn description(&self) -> &'static str {
+        "Delegate several independent tasks to multiple Claude sub-agents in parallel and return each answer, in order."
+    }
+
+    fn parameters(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "agents": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_PARALLEL_AGENTS,
+                    "description": "Sub-agent tasks to run in parallel. Give each one a self-contained prompt.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string", "description": "Short label, e.g. architect or reviewer" },
+                            "prompt": { "type": "string", "description": "Question or task for this sub-agent" },
+                            "system": { "type": "string", "description": "Optional system prompt" },
+                            "model": { "type": "string", "description": "Optional model override" }
+                        },
+                        "required": ["prompt"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["agents"],
+            "additionalProperties": false
+        })
+    }
+
+    fn execute(&self, arguments: Value) -> Result<Value> {
+        let items = arguments
+            .get("agents")
+            .and_then(Value::as_array)
+            .context("agents must be an array")?;
+        if items.is_empty() {
+            bail!("agents must contain at least one item");
+        }
+        if items.len() > MAX_PARALLEL_AGENTS {
+            bail!("agents must contain at most {MAX_PARALLEL_AGENTS} items");
+        }
+
+        struct Task {
+            name: String,
+            model: String,
+            system: Option<String>,
+            prompt: String,
+        }
+        let mut tasks = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            let prompt = item
+                .get("prompt")
+                .and_then(Value::as_str)
+                .with_context(|| format!("agents[{index}].prompt must be a string"))?
+                .trim();
+            if prompt.is_empty() {
+                bail!("agents[{index}].prompt must not be empty");
+            }
+            if prompt.len() > MAX_CALL_AGENT_PROMPT_BYTES {
+                bail!("agents[{index}].prompt exceeds the {MAX_CALL_AGENT_PROMPT_BYTES} byte limit");
+            }
+            let system = match item.get("system") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => {
+                    let text = text.trim();
+                    (!text.is_empty()).then(|| text.to_owned())
+                }
+                Some(_) => bail!("agents[{index}].system must be a string"),
+            };
+            let model = match item.get("model") {
+                None | Some(Value::Null) => call_agent_model(),
+                Some(Value::String(text)) if !text.trim().is_empty() => text.trim().to_owned(),
+                Some(Value::String(_)) => call_agent_model(),
+                Some(_) => bail!("agents[{index}].model must be a string"),
+            };
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("agent_{}", index + 1));
+            tasks.push(Task {
+                name,
+                model,
+                system,
+                prompt: prompt.to_owned(),
+            });
+        }
+
+        let max_tokens = call_agent_max_tokens();
+        std::thread::Builder::new()
+            .name("vesper-call-agents".to_owned())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .context("failed to start call_agents runtime")?;
+                runtime.block_on(async move {
+                    let mut set = tokio::task::JoinSet::new();
+                    for (index, task) in tasks.into_iter().enumerate() {
+                        set.spawn(async move {
+                            let result =
+                                call_claude(task.model, task.system, task.prompt, max_tokens).await;
+                            (index, task.name, result)
+                        });
+                    }
+                    let mut slots: Vec<Option<Value>> = (0..set.len()).map(|_| None).collect();
+                    while let Some(joined) = set.join_next().await {
+                        let (index, name, result) = joined
+                            .map_err(|error| anyhow::anyhow!("call_agents task failed: {error}"))?;
+                        slots[index] = Some(match result {
+                            Ok(value) => json!({
+                                "name": name,
+                                "model": value["model"],
+                                "stop_reason": value["stop_reason"],
+                                "text": value["text"],
+                            }),
+                            Err(error) => json!({ "name": name, "error": error.to_string() }),
+                        });
+                    }
+                    let results: Vec<Value> = slots.into_iter().flatten().collect();
+                    Ok(json!({ "results": results }))
+                })
+            })
+            .context("failed to spawn call_agents thread")?
+            .join()
+            .map_err(|_| anyhow::anyhow!("call_agents thread panicked"))?
+    }
+}
+
 fn call_agent_model() -> String {
     ["VESPER_CALL_AGENT_MODEL", "ANTHROPIC_MODEL"]
         .iter()
@@ -407,6 +553,16 @@ fn call_agent_max_tokens() -> i64 {
         .and_then(|value| value.trim().parse::<i64>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(DEFAULT_CALL_AGENT_MAX_TOKENS)
+}
+
+/// 解析默认子 agent 模型：`VESPER_CALL_AGENT_MODEL` → `ANTHROPIC_MODEL` → `claude-opus-5-6`。
+pub fn default_agent_model() -> String {
+    call_agent_model()
+}
+
+/// 解析默认子 agent `max_tokens`：`VESPER_CALL_AGENT_MAX_TOKENS`，默认 16000。
+pub fn default_agent_max_tokens() -> i64 {
+    call_agent_max_tokens()
 }
 
 async fn call_claude(
@@ -454,6 +610,16 @@ async fn call_claude(
             .map(|reason| reason.as_str().to_owned()),
         "text": message.text(),
     }))
+}
+
+/// 供编排模块（`orchestrate.rs`）复用的子 agent 调用入口。
+pub async fn ask_claude(
+    model: String,
+    system: Option<String>,
+    prompt: String,
+    max_tokens: i64,
+) -> Result<Value> {
+    call_claude(model, system, prompt, max_tokens).await
 }
 
 /// 公历日期换算（Howard Hinnant 的 civil_from_days 算法）。
@@ -799,6 +965,7 @@ mod tests {
             vec![
                 "calc",
                 "call_agent",
+                "call_agents",
                 "list_files",
                 "now",
                 "read_file",
@@ -806,6 +973,41 @@ mod tests {
             ]
         );
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn call_agents_tool_is_registered_and_validates_arguments() {
+        let registry = ToolRegistry::with_builtin_tools();
+        let definitions = registry.definitions();
+        let call_agents = definitions
+            .iter()
+            .find(|definition| definition["function"]["name"] == "call_agents")
+            .expect("call_agents must be registered");
+        assert_eq!(
+            call_agents["function"]["parameters"]["required"],
+            json!(["agents"])
+        );
+
+        assert!(registry.call("call_agents", json!({})).is_err());
+        assert!(registry.call("call_agents", json!({ "agents": [] })).is_err());
+        assert!(registry
+            .call("call_agents", json!({ "agents": "not-an-array" }))
+            .is_err());
+        assert!(registry
+            .call("call_agents", json!({ "agents": [{ "prompt": "   " }] }))
+            .is_err());
+        assert!(registry
+            .call("call_agents", json!({ "agents": [{}] }))
+            .is_err());
+        assert!(registry
+            .call("call_agents", json!({ "agents": [{ "prompt": "hi", "system": 1 }] }))
+            .is_err());
+        let too_many: Vec<Value> = (0..(MAX_PARALLEL_AGENTS + 1))
+            .map(|index| json!({ "prompt": format!("task {index}") }))
+            .collect();
+        assert!(registry
+            .call("call_agents", json!({ "agents": too_many }))
+            .is_err());
     }
 
     #[test]

@@ -33,6 +33,9 @@ mod knowledge;
 #[path = "../tools.rs"]
 mod tools;
 
+#[path = "../orchestrate.rs"]
+mod orchestrate;
+
 use knowledge::{fetch_web_source, read_local_sources, KnowledgeHit, KnowledgeStore};
 use tools::ToolRegistry;
 
@@ -2005,6 +2008,43 @@ async fn call_tool(
     }
 }
 
+/// POST /v1/orchestrate —— Agent Router：多 agent 编排（parallel / pipeline / debate / supervisor）。
+async fn orchestrate_endpoint(
+    Json(request): Json<orchestrate::OrchestrateRequest>,
+) -> Result<Json<orchestrate::OrchestrateResponse>, (StatusCode, Json<ErrorResponse>)> {
+    if let Err(message) = orchestrate::validate_request(&request) {
+        return Err(api_error(StatusCode::BAD_REQUEST, &message));
+    }
+    let max_tokens = request
+        .max_tokens
+        .unwrap_or_else(tools::default_agent_max_tokens);
+    let caller: std::sync::Arc<orchestrate::AgentFn> = std::sync::Arc::new(
+        move |call: orchestrate::SubAgentCall| -> orchestrate::BoxFuture<Result<orchestrate::SubAgentReply>> {
+            let model = call.model.unwrap_or_else(tools::default_agent_model);
+            let system = call.system;
+            let prompt = call.prompt;
+            Box::pin(async move {
+                let value = tools::ask_claude(model, system, prompt, max_tokens).await?;
+                Ok(orchestrate::SubAgentReply {
+                    model: value["model"].as_str().unwrap_or_default().to_owned(),
+                    stop_reason: value["stop_reason"].as_str().map(str::to_owned),
+                    text: value["text"].as_str().unwrap_or_default().to_owned(),
+                })
+            })
+        },
+    );
+    match orchestrate::orchestrate(request, caller).await {
+        Ok(response) => Ok(Json(response)),
+        Err(error) => {
+            eprintln!("orchestrate failed: {error:#}");
+            Err(api_error(
+                StatusCode::BAD_GATEWAY,
+                &format!("orchestration failed: {error}"),
+            ))
+        }
+    }
+}
+
 /// POST /v1/agent —— 服务端 tool-calling 循环：模型发 tool_call → 本地沙箱执行 →
 /// 把结果作为 tool 消息回填 → 继续生成，直到模型给出最终回答或达到 max_steps。
 async fn agent(
@@ -2246,6 +2286,7 @@ async fn main() -> Result<()> {
         .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/tools", get(list_tools))
         .route("/v1/tools/call", post(call_tool))
+        .route("/v1/orchestrate", post(orchestrate_endpoint))
         .route("/v1/agent", post(agent))
         .with_state(state);
 
