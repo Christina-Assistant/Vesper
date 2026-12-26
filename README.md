@@ -270,7 +270,8 @@ localhost-only by default; do not bind it publicly without authentication and ac
      `max_tokens`、`temperature`、`top_p`。
    - 内置工具：`calc`（安全递归下降算术求值，不使用 eval）、`now`（Unix 时间戳 + UTC 时间）、
      `call_agent`（把一个任务交给 Claude 子 agent，经官方 `anthropic` Rust SDK 调
-     Anthropic Messages API，返回 `{agent, model, stop_reason, text}`）。
+     Anthropic Messages API，返回 `{agent, model, stop_reason, text}`）、
+     `call_agents`（并行派发 1~5 个子 agent 任务，按输入顺序返回各自结果）。
    - `call_agent` 的参数：`prompt`（必填）、`system`（可选系统提示词）。凭证和端点沿用 SDK
      环境变量：`ANTHROPIC_API_KEY`（或 `ANTHROPIC_AUTH_TOKEN`）、`ANTHROPIC_BASE_URL`（可选）；
      模型取 `VESPER_CALL_AGENT_MODEL`，其次 `ANTHROPIC_MODEL`，默认 `claude-opus-5-6`；
@@ -296,3 +297,81 @@ py -m unittest training/test_inference_worker.py
 > `<tool_call>` 标签），解析器两种形式都接受；拿到 `<tool_response>` 后模型容易直接 EOS，
 > API 会在有工具结果时自动在 system 提示后追加「根据工具结果回答用户」。如果要做稳定的
 > 多工具/多轮调用，建议用 Qwen 工具调用格式的 SFT 数据继续 LoRA 微调。
+
+### Agent Router（多 agent 编排）
+
+`POST /v1/orchestrate` 把任务分发给多个子 agent（沿用 `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` /
+`ANTHROPIC_MODEL` 等 SDK 环境变量；子 agent 模型默认同 `call_agent`）：
+
+| strategy | 流程 |
+| --- | --- |
+| `parallel`（默认） | 多个子 agent 并行独立作答，再由 `moderator` 综合为 `final_answer` |
+| `pipeline` | 子 agent 顺序接力，下一阶段拿到上一阶段的输出 |
+| `debate` | 正反两方独立论证，再由 `judge` 裁决并给出最终答案 |
+| `supervisor` | `planner` 先拆解成并行子任务，worker 并行执行，`supervisor` 汇总 |
+
+```powershell
+$body = @{
+  task     = "用两句话说明 Rust 和 Go 各自适合什么场景。"
+  strategy = "parallel"
+  # 可选：自定义 agents（name/system/prompt/model，prompt 支持 {task} / {previous} 占位符）
+  # agents = @(@{ name = "architect"; system = "你是架构师" }, @{ name = "reviewer"; system = "你是评审" })
+  # synthesize = $false          # 可选：不做最后的综合，只返回各 agent 原始输出
+} | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/v1/orchestrate -ContentType "application/json" -Body $body
+```
+
+响应：`{ id, strategy, task, final_answer, agents: [{ name, model, output, stop_reason }] }`。
+每个请求最多 6 个 agent、task ≤ 32KB；子 agent 失败返回 HTTP 502。
+
+### Vesper MCP Server
+
+`vesper-mcp` 是一个 stdio MCP 服务，把 Vesper API 包装成 Claude Code / Cursor 等 MCP 客户端可直接使用的工具：
+
+```powershell
+cargo build --locked --bin vesper-mcp
+```
+
+在 `~/.claude.json`（或客户端 MCP 配置）里加入：
+
+```json
+{
+  "mcpServers": {
+    "vesper": {
+      "command": "F:\\AI\\Vesper\\target\\debug\\vesper-mcp.exe",
+      "env": { "VESPER_API": "http://127.0.0.1:8000" }
+    }
+  }
+}
+```
+
+暴露的能力（需要 Vesper API 在 `VESPER_API` 运行）：
+
+- **tools**：`search_knowledge`（MySQL 知识库检索）、`ask_vesper`（调用本地 Vesper 模型的服务端工具循环），
+  以及 Vesper `/v1/tools` 动态列出的全部工具（`calc` / `now` / `call_agent` / `call_agents` / `list_files` /
+  `read_file` / `write_file`）
+- **resources**：`vesper://knowledge/documents/{id}`（知识库文档正文，Markdown）
+- **prompts**：`knowledge_answer`（要求先 `search_knowledge` 再回答的提示模板）
+
+协议细节：stdio 逐行 JSON-RPC 2.0，支持 `initialize` / `ping` / `tools/*` / `resources/*` / `prompts/*`；
+stdout 只输出协议消息，日志写 stderr。`VESPER_API` 不可达时 `tools/list` 仍返回内置的两个工具。
+
+### 自进化流水线（call_agent 造数据 → LoRA SFT → 评测）
+
+`training/` 下三个脚本形成闭环（`gen` / `eval` 需要 Vesper API 在运行；`train` 需要空闲显存，先停掉 API）：
+
+```powershell
+# 1. 教师模型（Anthropic Messages API，默认 claude-opus-5-6）生成工具调用轨迹 JSONL
+py training\gen_agent_sft.py --api http://127.0.0.1:8000 --out data\agent_tool_sft.jsonl --allowed-tools calc,now
+
+# 2. 用轨迹做 LoRA 工具调用 SFT（可 --resume-adapter 在已有 adapter 上继续训练）
+py training\tool_sft_train.py --data data\agent_tool_sft.jsonl --resume-adapter C:\Vesper-model\vesper-code `
+  --output C:\Vesper-model\vesper-code-tool --epochs 2 --local-files-only
+
+# 3. 评测（9 个用例：工具选择 + 最终答案，统计重复调用/空回答/延迟）
+py training\eval_agent.py --label baseline --out data\eval_baseline.json
+# 换 adapter 重启 API（$env:VESPER_ADAPTER="C:\Vesper-model\vesper-code-tool"）后再测并对比：
+py training\eval_agent.py --label tool-sft --out data\eval_tool_sft.json --baseline data\eval_baseline.json
+```
+
+选 `--allowed-tools call_agent` 可生成调用 `call_agent` 的轨迹；种子任务可用 `--seed-file` 提供（JSONL 每行 `{"task": "..."}`）。
