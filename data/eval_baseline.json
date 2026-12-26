@@ -1,0 +1,185 @@
+{
+  "label": "baseline",
+  "api": "http://127.0.0.1:8000",
+  "timestamp": 1798301600,
+  "summary": {
+    "total": 9,
+    "passed": 6,
+    "tools_ok": 7,
+    "answer_ok": 6,
+    "empty_final": 0,
+    "total_calls": 9,
+    "duplicate_calls": 0,
+    "errors": 0,
+    "avg_latency_ms": 3560
+  },
+  "results": [
+    {
+      "id": "calc_basic",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 4668,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "89.0"
+    },
+    {
+      "id": "calc_power",
+      "tools_ok": true,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2858,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "64.0"
+    },
+    {
+      "id": "calc_mixed",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2845,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "1946.0"
+    },
+    {
+      "id": "calc_percent",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2635,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "30.0"
+    },
+    {
+      "id": "now_utc",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "now"
+      ],
+      "expected_tools": [
+        "now"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2265,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "2026年12月26日16时13分02秒"
+    },
+    {
+      "id": "no_tool_capital",
+      "tools_ok": false,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "now"
+      ],
+      "expected_tools": [],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 1529,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "2026-12-26"
+    },
+    {
+      "id": "no_tool_math",
+      "tools_ok": false,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2479,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "89.0"
+    },
+    {
+      "id": "call_agent_translate",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "call_agent"
+      ],
+      "expected_tools": [
+        "call_agent"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 4059,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "{\"translation\": \"早上好 (zǎoshang hǎo)\"}"
+    },
+    {
+      "id": "call_agent_explain",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "call_agent"
+      ],
+      "expected_tools": [
+        "call_agent"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 8710,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "HTTP 协议是一种用于在客户端和服务器之间进行通信的协议。它定义了请求和响应的格式和交换方式。HTTP 提供了多种方法（如 GET、POST、PUT 等）来与服务器交互，并且支持状态保持和加密。HTTP 运行在网络传输层（TCP/IP），并且通常通过 HTTPS 加密和身份验证。不同版本的 HTTP 提供了性能改进，"
+    }
+  ]
+}

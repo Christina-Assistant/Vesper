@@ -1,0 +1,183 @@
+{
+  "label": "tool-sft-e8",
+  "api": "http://127.0.0.1:8000",
+  "timestamp": 1798301797,
+  "summary": {
+    "total": 9,
+    "passed": 4,
+    "tools_ok": 6,
+    "answer_ok": 7,
+    "empty_final": 0,
+    "total_calls": 8,
+    "duplicate_calls": 0,
+    "errors": 0,
+    "avg_latency_ms": 4674
+  },
+  "results": [
+    {
+      "id": "calc_basic",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 3241,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "89"
+    },
+    {
+      "id": "calc_power",
+      "tools_ok": true,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2250,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "64.0"
+    },
+    {
+      "id": "calc_mixed",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2960,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "1946.0"
+    },
+    {
+      "id": "calc_percent",
+      "tools_ok": true,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2490,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "87.0"
+    },
+    {
+      "id": "now_utc",
+      "tools_ok": false,
+      "answer_ok": true,
+      "passed": false,
+      "tool_names": [],
+      "expected_tools": [
+        "now"
+      ],
+      "calls": 0,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 13868,
+      "stop_reason": "max_tokens",
+      "error": null,
+      "final_preview": "{\"name\": \"now\", \"arguments\": {}}\n\n{\"name\": \"now\", \"arguments\": {}}\n\n{\"name\": \"now\", \"arguments\": {}}\n\n{\"name\": \"now\", \"arguments\": {}}\n\n{\"name\": \"now\", \"argumen"
+    },
+    {
+      "id": "no_tool_capital",
+      "tools_ok": false,
+      "answer_ok": true,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 1368,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "北京"
+    },
+    {
+      "id": "no_tool_math",
+      "tools_ok": false,
+      "answer_ok": true,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 1259,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "2"
+    },
+    {
+      "id": "call_agent_translate",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "call_agent"
+      ],
+      "expected_tools": [
+        "call_agent"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2669,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "早上好"
+    },
+    {
+      "id": "call_agent_explain",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "call_agent"
+      ],
+      "expected_tools": [
+        "call_agent"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 11964,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "HTTP 协议是一种用于在互联网上客户端和服务器之间进行数据交换的应用层通信协议。它规定了浏览器、App 等客户端如何向服务器发出请求，以及服务器如何返回响应。HTTP 请求和响应通常包括请求方法、请求路径、协议版本、请求头和可选请求体。常见的方法包括 GET、POST、PUT、DELETE、PATCH 和 HEAD。"
+    }
+  ]
+}

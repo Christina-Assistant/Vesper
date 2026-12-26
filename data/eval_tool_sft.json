@@ -1,0 +1,185 @@
+{
+  "label": "tool-sft",
+  "api": "http://127.0.0.1:8000",
+  "timestamp": 1798301690,
+  "summary": {
+    "total": 9,
+    "passed": 6,
+    "tools_ok": 7,
+    "answer_ok": 6,
+    "empty_final": 0,
+    "total_calls": 9,
+    "duplicate_calls": 0,
+    "errors": 0,
+    "avg_latency_ms": 3134
+  },
+  "results": [
+    {
+      "id": "calc_basic",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 3743,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "89.0"
+    },
+    {
+      "id": "calc_power",
+      "tools_ok": true,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2214,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "64.0"
+    },
+    {
+      "id": "calc_mixed",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 3012,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "1946.0"
+    },
+    {
+      "id": "calc_percent",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [
+        "calc"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2223,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "30.0"
+    },
+    {
+      "id": "now_utc",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "now"
+      ],
+      "expected_tools": [
+        "now"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 2131,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "2026年12月26日16时14分34秒"
+    },
+    {
+      "id": "no_tool_capital",
+      "tools_ok": false,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "now"
+      ],
+      "expected_tools": [],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 1562,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "2026年12月26日16时14分36秒"
+    },
+    {
+      "id": "no_tool_math",
+      "tools_ok": false,
+      "answer_ok": false,
+      "passed": false,
+      "tool_names": [
+        "calc"
+      ],
+      "expected_tools": [],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 1789,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "89"
+    },
+    {
+      "id": "call_agent_translate",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "call_agent"
+      ],
+      "expected_tools": [
+        "call_agent"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 3045,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "\"早上好\""
+    },
+    {
+      "id": "call_agent_explain",
+      "tools_ok": true,
+      "answer_ok": true,
+      "passed": true,
+      "tool_names": [
+        "call_agent"
+      ],
+      "expected_tools": [
+        "call_agent"
+      ],
+      "calls": 1,
+      "duplicate_calls": 0,
+      "empty_final": false,
+      "latency_ms": 8494,
+      "stop_reason": "stop",
+      "error": null,
+      "final_preview": "HTTP 是一种用于在客户端和服务器之间传输数据的应用层协议。它通过请求和响应来处理数据，包括方法、URL、头信息、可选的正文和状态码。常见的请求方法有 GET、POST、PUT 和 DELETE，而常见的状态码则包括 200 OK、301/302 重定向、404 未找到资源和 500 内部服务器错误。HTTP 还支持"
+    }
+  ]
+}
