@@ -41,7 +41,7 @@ impl ToolRegistry {
         Ok(registry)
     }
 
-    /// 只有无副作用的 `calc` / `now`，不需要配置 workspace。
+    /// 内置工具：`calc` / `now` / `call_agent`，不需要配置 workspace。
     pub fn with_builtin_tools() -> Self {
         let mut registry = Self::default();
         registry
@@ -51,6 +51,9 @@ impl ToolRegistry {
             .register(NowTool)
             .expect("now tool registration cannot fail");
         registry
+            .register(CallAgentTool)
+            .expect("call_agent tool registration cannot fail");
+        registry
     }
 
     /// 文件工具（沙箱在 workspace 内）+ 内置工具。
@@ -58,6 +61,7 @@ impl ToolRegistry {
         let mut registry = Self::with_file_tools(workspace)?;
         registry.register(CalcTool)?;
         registry.register(NowTool)?;
+        registry.register(CallAgentTool)?;
         Ok(registry)
     }
 
@@ -305,6 +309,151 @@ impl Tool for NowTool {
         let secs = now.as_secs() as i64;
         Ok(json!({ "unix": secs, "utc": format_utc(secs) }))
     }
+}
+
+/// `call_agent(prompt, system?)`：把一段任务交给另一个 agent（Anthropic Messages API，
+/// 官方 `anthropic` Rust SDK）并返回它的文字回答。凭证与端点沿用 SDK 的环境变量：
+/// `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL`（可选）；
+/// 模型取 `VESPER_CALL_AGENT_MODEL`，其次 `ANTHROPIC_MODEL`，默认 `claude-opus-5-6`。
+const DEFAULT_CALL_AGENT_MODEL: &str = "claude-opus-5-6";
+const DEFAULT_CALL_AGENT_MAX_TOKENS: i64 = 16_000;
+const MAX_CALL_AGENT_PROMPT_BYTES: usize = 32_000;
+
+struct CallAgentTool;
+
+impl Tool for CallAgentTool {
+    fn name(&self) -> &'static str {
+        "call_agent"
+    }
+
+    fn description(&self) -> &'static str {
+        "Delegate a question or task to a Claude sub-agent (Anthropic Messages API) and return its text answer."
+    }
+
+    fn parameters(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "prompt": {
+                    "type": "string",
+                    "description": "The question or task for the sub-agent. Include all context it needs."
+                },
+                "system": {
+                    "type": "string",
+                    "description": "Optional system prompt for the sub-agent."
+                }
+            },
+            "required": ["prompt"],
+            "additionalProperties": false
+        })
+    }
+
+    fn execute(&self, arguments: Value) -> Result<Value> {
+        let prompt = arguments
+            .get("prompt")
+            .and_then(Value::as_str)
+            .context("prompt must be a string")?
+            .trim();
+        if prompt.is_empty() {
+            bail!("prompt must not be empty");
+        }
+        if prompt.len() > MAX_CALL_AGENT_PROMPT_BYTES {
+            bail!("prompt exceeds the {MAX_CALL_AGENT_PROMPT_BYTES} byte limit");
+        }
+        let system = match arguments.get("system") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) => {
+                let text = text.trim();
+                (!text.is_empty()).then(|| text.to_owned())
+            }
+            Some(_) => bail!("system must be a string"),
+        };
+        let prompt = prompt.to_owned();
+        let model = call_agent_model();
+        let max_tokens = call_agent_max_tokens();
+
+        // `Tool::execute` 是同步接口，而 SDK 只有异步 API：在独立线程里起一个
+        // current-thread runtime，避免在调用方的 tokio worker 上嵌套 block_on。
+        std::thread::Builder::new()
+            .name("vesper-call-agent".to_owned())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .context("failed to start call_agent runtime")?;
+                runtime.block_on(call_claude(model, system, prompt, max_tokens))
+            })
+            .context("failed to spawn call_agent thread")?
+            .join()
+            .map_err(|_| anyhow::anyhow!("call_agent thread panicked"))?
+    }
+}
+
+fn call_agent_model() -> String {
+    ["VESPER_CALL_AGENT_MODEL", "ANTHROPIC_MODEL"]
+        .iter()
+        .find_map(|name| {
+            std::env::var(name)
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or_else(|| DEFAULT_CALL_AGENT_MODEL.to_owned())
+}
+
+fn call_agent_max_tokens() -> i64 {
+    std::env::var("VESPER_CALL_AGENT_MAX_TOKENS")
+        .ok()
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(DEFAULT_CALL_AGENT_MAX_TOKENS)
+}
+
+async fn call_claude(
+    model: String,
+    system: Option<String>,
+    prompt: String,
+    max_tokens: i64,
+) -> Result<Value> {
+    use anthropic::{
+        types::messages::{MessageCreateParams, MessageParam, Model, StopReason},
+        Client,
+    };
+
+    let client = Client::from_env()
+        .context("call_agent needs ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) in the API environment")?;
+    let mut params = MessageCreateParams::new(
+        Model::from(model.clone()),
+        [MessageParam::user(prompt)],
+        max_tokens,
+    );
+    if let Some(system) = system {
+        params = params.system(system);
+    }
+    let message = client
+        .messages()
+        .create(params)
+        .await
+        .map_err(|error| anyhow::anyhow!("call_agent request failed: {error}"))?;
+    if matches!(message.stop_reason, Some(StopReason::Refusal)) {
+        bail!(
+            "the sub-agent refused the request: {}",
+            message
+                .stop_details
+                .as_ref()
+                .map(|details| format!("{details:?}"))
+                .unwrap_or_else(|| "no details".to_owned())
+        );
+    }
+    Ok(json!({
+        "agent": "claude",
+        "model": message.model.to_string(),
+        "stop_reason": message
+            .stop_reason
+            .as_ref()
+            .map(|reason| reason.as_str().to_owned()),
+        "text": message.text(),
+    }))
 }
 
 /// 公历日期换算（Howard Hinnant 的 civil_from_days 算法）。
@@ -645,8 +794,58 @@ mod tests {
             .iter()
             .map(|definition| definition["function"]["name"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(names, vec!["calc", "list_files", "now", "read_file", "write_file"]);
+        assert_eq!(
+            names,
+            vec![
+                "calc",
+                "call_agent",
+                "list_files",
+                "now",
+                "read_file",
+                "write_file"
+            ]
+        );
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn call_agent_tool_is_registered_and_validates_arguments() {
+        let registry = ToolRegistry::with_builtin_tools();
+        let definitions = registry.definitions();
+        let call_agent = definitions
+            .iter()
+            .find(|definition| definition["function"]["name"] == "call_agent")
+            .expect("call_agent must be registered");
+        assert_eq!(
+            call_agent["function"]["parameters"]["required"],
+            json!(["prompt"])
+        );
+
+        assert!(registry.call("call_agent", json!({})).is_err());
+        assert!(registry.call("call_agent", json!({ "prompt": "   " })).is_err());
+        assert!(registry.call("call_agent", json!({ "prompt": 42 })).is_err());
+        assert!(registry
+            .call("call_agent", json!({ "prompt": "hi", "system": 7 }))
+            .is_err());
+    }
+
+    /// 真实调用需要凭证与网络，默认跳过：`cargo test call_agent_live -- --ignored --nocapture`
+    #[test]
+    #[ignore = "requires ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) and network access"]
+    fn call_agent_live_returns_text_from_sub_agent() {
+        let registry = ToolRegistry::with_builtin_tools();
+        let reply = registry
+            .call(
+                "call_agent",
+                json!({ "prompt": "Reply with exactly this token and nothing else: VESPER_CALL_AGENT_OK" }),
+            )
+            .unwrap();
+        println!("{reply:#}");
+        let text = reply["text"].as_str().unwrap_or_default();
+        assert!(
+            text.contains("VESPER_CALL_AGENT_OK"),
+            "unexpected call_agent reply: {reply:#}"
+        );
     }
 
     #[test]

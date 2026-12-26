@@ -144,9 +144,36 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/v1/knowledge/search `
   -ContentType "application/json" -Body $query
 ```
 
-Open `http://127.0.0.1:8000/knowledge` to add a text document through a browser.
+Open `http://127.0.0.1:8000/knowledge` to manage the knowledge base through a browser.
+The page has three tabs:
+
+- **URL 导入**：输入公开网页地址，点击「抓取并存入知识库」。后端会抓取网页、自动识别
+  编码（UTF-8 / GBK 等）、提取 `<title>`（或 `<h1>`）作为标题、去掉导航/页脚/脚本/样式等
+  噪音，再把正文切成带章节路径的知识块。需要填写启动 API 时设置的
+  `VESPER_INGEST_TOKEN`。同一个 URL 再次导入会**覆盖更新**原文档，不会重复新增。
+- **文本录入**：手动填写标题、来源与 Markdown/纯文本内容。
+- **知识库管理**：查看文档列表与统计、按关键词检索（带命中高亮与章节标签）、
+  展开查看每个知识块、删除文档。
+
 The page writes the document to MySQL; it does not start model training. To train
 on the stored chunks, run the `code_train.py --knowledge-base` command above.
+
+**知识切分与存储（更合理存入知识）**
+
+- 按 Markdown 标题层级（`#` ~ `######`）划分章节，记录章节路径 `heading`（如
+  `安装 › Linux`）；每个知识块正文首行会写入 `[安装 › Linux]`，让 FULLTEXT 检索与后续
+  训练都带上上下文。
+- 段落/列表/引用/代码块作为整体保留；单个知识块最大 800 字符，先按段落合并，超长段落
+  按句末标点（。！？；换行等）切分，单句仍超长时按字符硬切并保留 100 字符重叠。
+- HTML 导入会保留标题、列表、引用和 `<pre>` 代码围栏（转成 Markdown 风格文本），
+  而不是把所有标签压成一行。
+- 文档记录 `content_hash`（SHA-256）和 `updated_at`；按 `source`（URL / 本地路径）
+  覆盖更新。
+- 检索接口：`GET /v1/knowledge/documents`（文档列表与统计）、
+  `GET /v1/knowledge/documents/{id}`（文档详情与全部知识块）、
+  `POST /v1/knowledge/search`（检索，返回 `heading`；ngram 无命中时回退到 LIKE 子串匹配）。
+- 旧库兼容：API 启动时会自动补齐 `content_hash` / `updated_at` / `heading` 列；已有旧文档的
+  知识块保持原样，重新导入同一 `source` 即可刷新为新的结构化切块。
 
 Knowledge retrieval is automatically added to local chat requests. Search uses
 MySQL's ngram full-text index (including Chinese text); this is keyword-oriented,
@@ -237,10 +264,19 @@ localhost-only by default; do not bind it publicly without authentication and ac
 
 3. **服务端工具执行**
    - `GET /v1/tools`：列出当前注册的本地工具（OpenAI tools 格式）。
+   - `POST /v1/tools/call`：不经过模型，直接执行一个已注册工具（`{"name": "call_agent", "arguments": {"prompt": "..."}}`），便于调试与测试。
    - `POST /v1/agent`：服务端循环：模型发 tool_call → 本地执行 → 回填 `tool` 消息 → 继续生成。
      请求字段：`messages`、`tools`（允许的工具名列表，可省略）、`max_steps`（默认 4，上限 8）、
      `max_tokens`、`temperature`、`top_p`。
-   - 内置工具：`calc`（安全递归下降算术求值，不使用 eval）、`now`（Unix 时间戳 + UTC 时间）。
+   - 内置工具：`calc`（安全递归下降算术求值，不使用 eval）、`now`（Unix 时间戳 + UTC 时间）、
+     `call_agent`（把一个任务交给 Claude 子 agent，经官方 `anthropic` Rust SDK 调
+     Anthropic Messages API，返回 `{agent, model, stop_reason, text}`）。
+   - `call_agent` 的参数：`prompt`（必填）、`system`（可选系统提示词）。凭证和端点沿用 SDK
+     环境变量：`ANTHROPIC_API_KEY`（或 `ANTHROPIC_AUTH_TOKEN`）、`ANTHROPIC_BASE_URL`（可选）；
+     模型取 `VESPER_CALL_AGENT_MODEL`，其次 `ANTHROPIC_MODEL`，默认 `claude-opus-5-6`；
+     非流式请求的 `max_tokens` 默认 16000，可用 `VESPER_CALL_AGENT_MAX_TOKENS` 覆盖。
+   - 工具调用解析同时接受 `<tool_call>...</tool_call>`、裸 JSON 对象，以及包在
+     Markdown json 代码围栏里的裸 JSON 对象。
    - 设置 `VESPER_WORKSPACE`（例如 `F:\AI\Vesper`）后会额外注册沙箱文件工具
      `list_files` / `read_file` / `write_file`（仅限该目录内、单文件 1 MiB）。
 
@@ -252,6 +288,7 @@ cargo run --bin vesper-api
 
 # 另开一个终端：
 py training\tool_demo.py                 # 依次演示 /v1/tools、chat/completions、messages、agent
+py training\call_agent_demo.py           # 演示 call_agent：本地 1.5B vs 本地 + Claude 子 agent
 py -m unittest training/test_inference_worker.py
 ```
 

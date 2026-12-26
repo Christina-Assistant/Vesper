@@ -13,7 +13,7 @@ use axum::{
     extract::{Path, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{get, post},
     Json, Router,
 };
 use bytes::Bytes;
@@ -166,6 +166,7 @@ struct KnowledgeSearchRequest {
 struct AddKnowledgeDocumentResponse {
     id: u64,
     chunks: usize,
+    updated: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -182,6 +183,7 @@ struct IngestedKnowledgeDocument {
     title: String,
     source: Option<String>,
     chunks: usize,
+    updated: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -428,10 +430,10 @@ async fn add_knowledge_document(
             "knowledge base is disabled; configure VESPER_MYSQL_URL",
         ));
     };
-    if request.title.trim().is_empty() || request.title.len() > 255 {
+    if request.title.trim().is_empty() || request.title.trim().chars().count() > 255 {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
-            "title must contain 1 to 255 bytes",
+            "title must contain 1 to 255 characters",
         ));
     }
     if request
@@ -451,7 +453,7 @@ async fn add_knowledge_document(
         ));
     }
 
-    let (id, chunks) = store
+    let stored = store
         .add_document(
             request.title.trim(),
             request.source.as_deref(),
@@ -468,7 +470,11 @@ async fn add_knowledge_document(
 
     Ok((
         StatusCode::CREATED,
-        Json(AddKnowledgeDocumentResponse { id, chunks }),
+        Json(AddKnowledgeDocumentResponse {
+            id: stored.id,
+            chunks: stored.chunks,
+            updated: stored.updated,
+        }),
     ))
 }
 
@@ -512,7 +518,10 @@ async fn ingest_knowledge(
                 })?
                 .map_err(|error| {
                     eprintln!("Local knowledge import failed: {error:#}");
-                    api_error(StatusCode::BAD_REQUEST, "failed to read the requested path")
+                    api_error(
+                        StatusCode::BAD_REQUEST,
+                        &format!("failed to read the requested path: {error:#}"),
+                    )
                 })?
         }
         (None, Some(url)) if !url.trim().is_empty() => {
@@ -520,7 +529,7 @@ async fn ingest_knowledge(
                 eprintln!("Web knowledge import failed: {error:#}");
                 api_error(
                     StatusCode::BAD_REQUEST,
-                    "webpage URL is invalid, inaccessible, or not allowed",
+                    &format!("webpage import failed: {error:#}"),
                 )
             })?]
         }
@@ -565,17 +574,68 @@ async fn ingest_knowledge(
     let documents = sources
         .into_iter()
         .zip(inserted)
-        .map(|(source, (id, chunks))| IngestedKnowledgeDocument {
-            id,
+        .map(|(source, stored)| IngestedKnowledgeDocument {
+            id: stored.id,
             title: source.title,
             source: source.source,
-            chunks,
+            chunks: stored.chunks,
+            updated: stored.updated,
         })
         .collect();
     Ok((
         StatusCode::CREATED,
         Json(IngestKnowledgeResponse { documents }),
     ))
+}
+
+async fn list_knowledge_documents(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, (StatusCode, Json<ErrorResponse>)> {
+    let Some(store) = state.knowledge.as_ref() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "knowledge base is disabled; configure VESPER_MYSQL_URL",
+        ));
+    };
+    let documents = store.list_documents().await.map_err(|error| {
+        eprintln!("Knowledge database list failed: {error:#}");
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "failed to list knowledge documents",
+        )
+    })?;
+    let total_chunks: u64 = documents.iter().map(|document| document.chunks).sum();
+    Ok(Json(json!({
+        "documents": documents,
+        "total_documents": documents.len(),
+        "total_chunks": total_chunks,
+    })))
+}
+
+async fn get_knowledge_document(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+) -> Result<Json<Value>, (StatusCode, Json<ErrorResponse>)> {
+    let Some(store) = state.knowledge.as_ref() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "knowledge base is disabled; configure VESPER_MYSQL_URL",
+        ));
+    };
+    let found = store.get_document(id).await.map_err(|error| {
+        eprintln!("Knowledge database read failed: {error:#}");
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "failed to read knowledge document",
+        )
+    })?;
+    let Some((document, chunks)) = found else {
+        return Err(api_error(
+            StatusCode::NOT_FOUND,
+            "knowledge document not found",
+        ));
+    };
+    Ok(Json(json!({ "document": document, "chunks": chunks })))
 }
 
 async fn delete_knowledge_document(
@@ -670,6 +730,7 @@ async fn augment_with_knowledge(
         .map(|hit| {
             json!({
                 "title": &hit.title,
+                "section": &hit.heading,
                 "source": &hit.source,
                 "content": &hit.content
             })
@@ -1699,15 +1760,12 @@ fn parse_tool_calls(raw: &str) -> (String, Vec<ToolCall>) {
     }
     text.push_str(rest);
 
-    // 有些微调后的模型会省略 <tool_call> 包裹、直接输出一个 JSON 对象；
-    // 整段输出恰好是 {"name": ..., "arguments": ...} 时也识别成工具调用。
+    // 有些微调后的模型会省略 <tool_call> 包裹、直接输出一个 JSON 对象——有时还套在
+    // ```json 代码围栏里；整段输出（去掉围栏后）恰好是 {"name": ..., "arguments": ...}
+    // 时也识别成工具调用。
     let mut cleaned = text.trim().to_owned();
-    if calls.is_empty() && cleaned.starts_with('{') {
-        let candidate = cleaned
-            .trim_start_matches("```json")
-            .trim_start_matches("```")
-            .trim_end_matches("```")
-            .trim();
+    let candidate = strip_code_fence(&cleaned);
+    if calls.is_empty() && candidate.starts_with('{') {
         if let Some(mut call) = parse_single_tool_call(candidate) {
             if call.id.trim().is_empty() {
                 call.id = format!("call_{}_{}", unix_millis(), 1);
@@ -1717,6 +1775,20 @@ fn parse_tool_calls(raw: &str) -> (String, Vec<ToolCall>) {
         }
     }
     (cleaned, calls)
+}
+
+/// 去掉包裹整段文本的 Markdown 代码围栏（```json ... ``` 或 ``` ... ```）。
+fn strip_code_fence(text: &str) -> &str {
+    let trimmed = text.trim();
+    let without_open = trimmed
+        .strip_prefix("```json")
+        .or_else(|| trimmed.strip_prefix("```JSON"))
+        .or_else(|| trimmed.strip_prefix("```"))
+        .unwrap_or(trimmed);
+    without_open
+        .strip_suffix("```")
+        .unwrap_or(without_open)
+        .trim()
 }
 
 fn parse_single_tool_call(inner: &str) -> Option<ToolCall> {
@@ -1784,7 +1856,7 @@ fn effective_tools(tools: Option<&Vec<Value>>, tool_choice: Option<&Value>) -> O
 const TOOL_ANSWER_HINT: &str =
     "工具结果已经返回。请根据工具返回的结果，用中文简洁地回答用户的问题；除非确有必要，不要再调用工具。";
 
-fn append_tool_answer_hint(messages: &mut [ChatMessage]) {
+fn append_tool_answer_hint(messages: &mut Vec<ChatMessage>) {
     if !messages.iter().any(|message| message.role == "tool") {
         return;
     }
@@ -1795,6 +1867,19 @@ fn append_tool_answer_hint(messages: &mut [ChatMessage]) {
             }
             system.content.push_str(TOOL_ANSWER_HINT);
         }
+    } else {
+        // 请求里原本没有 system 消息时也要注入这句提示，否则 1.5B 模型拿到工具结果后
+        // 容易继续重复调用工具而不是作答。
+        messages.insert(
+            0,
+            ChatMessage {
+                role: "system".to_owned(),
+                content: TOOL_ANSWER_HINT.to_owned(),
+                tool_calls: None,
+                tool_call_id: None,
+                name: None,
+            },
+        );
     }
 }
 
@@ -1880,6 +1965,44 @@ struct AgentStep {
 /// GET /v1/tools —— 列出当前注册的本地工具（OpenAI tools 格式）。
 async fn list_tools(State(state): State<AppState>) -> Json<Value> {
     Json(json!({ "tools": state.tool_registry.definitions() }))
+}
+
+#[derive(serde::Deserialize)]
+struct ToolCallRequest {
+    name: String,
+    #[serde(default)]
+    arguments: Value,
+}
+
+/// POST /v1/tools/call —— 不经过模型，直接执行一个已注册工具，便于调试与测试。
+async fn call_tool(
+    State(state): State<AppState>,
+    Json(request): Json<ToolCallRequest>,
+) -> Result<Json<Value>, (StatusCode, Json<ErrorResponse>)> {
+    let name = request.name.trim().to_owned();
+    if name.is_empty() {
+        return Err(api_error(StatusCode::BAD_REQUEST, "name must not be empty"));
+    }
+    if !request.arguments.is_null() && !request.arguments.is_object() {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "arguments must be a JSON object",
+        ));
+    }
+    let arguments = if request.arguments.is_null() {
+        json!({})
+    } else {
+        request.arguments
+    };
+    let registry = state.tool_registry.clone();
+    let tool_name = name.clone();
+    let outcome = tokio::task::spawn_blocking(move || registry.call(&tool_name, arguments))
+        .await
+        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "tool execution failed"))?;
+    match outcome {
+        Ok(result) => Ok(Json(json!({ "name": name, "result": result }))),
+        Err(error) => Err(api_error(StatusCode::BAD_REQUEST, &error.to_string())),
+    }
 }
 
 /// POST /v1/agent —— 服务端 tool-calling 循环：模型发 tool_call → 本地沙箱执行 →
@@ -2109,16 +2232,20 @@ async fn main() -> Result<()> {
         .route("/health", get(health))
         .route("/api/hello", get(health).head(health))
         .route("/v1/knowledge/ingest", post(ingest_knowledge))
-        .route("/v1/knowledge/documents", post(add_knowledge_document))
+        .route(
+            "/v1/knowledge/documents",
+            get(list_knowledge_documents).post(add_knowledge_document),
+        )
         .route(
             "/v1/knowledge/documents/{id}",
-            delete(delete_knowledge_document),
+            get(get_knowledge_document).delete(delete_knowledge_document),
         )
         .route("/v1/knowledge/search", post(search_knowledge))
         .route("/v1/responses", post(responses_api))
         .route("/v1/messages", post(anthropic_messages))
         .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/tools", get(list_tools))
+        .route("/v1/tools/call", post(call_tool))
         .route("/v1/agent", post(agent))
         .with_state(state);
 
@@ -2127,6 +2254,17 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("Failed to bind API listener at {address}"))?;
     println!("Vesper API listening on http://{address}");
+    if matches!(
+        env::var("VESPER_INGEST_ALLOW_PRIVATE_URLS")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    ) {
+        println!("Warning: VESPER_INGEST_ALLOW_PRIVATE_URLS is enabled (private/intranet URLs allowed for ingest)");
+    }
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -2282,6 +2420,22 @@ mod tests {
         let (text, calls) = parse_tool_calls("{\"hello\": \"world\"}");
         assert!(calls.is_empty());
         assert_eq!(text, "{\"hello\": \"world\"}");
+    }
+
+    #[test]
+    fn parse_tool_calls_accepts_fenced_json_object() {
+        // 模型经常把裸 JSON 工具调用包进 ```json 代码围栏。
+        let raw = "```json\n{\n  \"name\": \"call_agent\",\n  \"arguments\": {\n    \"prompt\": \"hello\"\n  }\n}\n```";
+        let (text, calls) = parse_tool_calls(raw);
+        assert!(text.is_empty());
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.name, "call_agent");
+        assert_eq!(calls[0].function.arguments, "{\"prompt\":\"hello\"}");
+
+        // 围栏里不是工具调用的 JSON 仍保留为文本
+        let (text, calls) = parse_tool_calls("```json\n{\"hello\": \"world\"}\n```");
+        assert!(calls.is_empty());
+        assert!(text.contains("hello"));
     }
 
     #[test]
@@ -2538,6 +2692,90 @@ mod tests {
             1,
             "hint must be idempotent"
         );
+    }
+
+    #[test]
+    fn tool_answer_hint_inserts_system_message_when_missing() {
+        let mut messages = vec![
+            ChatMessage {
+                role: "user".to_owned(),
+                content: "1+1".to_owned(),
+                tool_calls: None,
+                tool_call_id: None,
+                name: None,
+            },
+            ChatMessage {
+                role: "tool".to_owned(),
+                content: "2".to_owned(),
+                tool_calls: None,
+                tool_call_id: Some("call_1".to_owned()),
+                name: None,
+            },
+        ];
+        append_tool_answer_hint(&mut messages);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0].role, "system");
+        assert_eq!(messages[0].content, TOOL_ANSWER_HINT);
+
+        // 幂等：再调用一次不会重复插入
+        append_tool_answer_hint(&mut messages);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0].content.matches(TOOL_ANSWER_HINT).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn call_tool_runs_registered_tool_and_rejects_bad_requests() {
+        let state = test_state("http://127.0.0.1:1".to_owned());
+        let response = match call_tool(
+            State(state.clone()),
+            Json(ToolCallRequest {
+                name: "calc".to_owned(),
+                arguments: json!({ "expr": "6 * 7" }),
+            }),
+        )
+        .await
+        {
+            Ok(Json(value)) => value,
+            Err(_) => panic!("calc should succeed"),
+        };
+        assert_eq!(response["name"], "calc");
+        assert_eq!(response["result"]["value"], 42.0);
+
+        let error = call_tool(
+            State(state.clone()),
+            Json(ToolCallRequest {
+                name: "missing_tool".to_owned(),
+                arguments: json!({}),
+            }),
+        )
+        .await
+        .err()
+        .expect("unknown tool must fail");
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+
+        let error = call_tool(
+            State(state.clone()),
+            Json(ToolCallRequest {
+                name: "  ".to_owned(),
+                arguments: json!({}),
+            }),
+        )
+        .await
+        .err()
+        .expect("empty name must fail");
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+
+        let error = call_tool(
+            State(state.clone()),
+            Json(ToolCallRequest {
+                name: "calc".to_owned(),
+                arguments: json!([1, 2, 3]),
+            }),
+        )
+        .await
+        .err()
+        .expect("non-object arguments must fail");
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
     }
 
     #[test]

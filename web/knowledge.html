@@ -3,194 +3,1052 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vesper 知识库录入</title>
+  <meta name="theme-color" content="#17243a">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317243a'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='700' text-anchor='middle' fill='white'%3EV%3C/text%3E%3C/svg%3E">
+  <title>Vesper · 知识库</title>
   <style>
     :root {
       color-scheme: light;
       font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
-      color: #172033;
-      background: #f3f6fb;
+      color: #17243a;
+      background: #f3f5f8;
+      --ink: #17243a;
+      --muted: #6f7b90;
+      --line: #e2e6ed;
+      --paper: #ffffff;
+      --soft: #f7f9fc;
+      --blue: #4262c5;
+      --blue-dark: #3156d3;
+      --orange: #e87845;
+      --green: #067647;
+      --red: #b42318;
+      --rail: #17243a;
     }
+
+    * { box-sizing: border-box; }
 
     body {
+      min-width: 320px;
+      min-height: 100vh;
       margin: 0;
-      padding: 40px 16px;
     }
 
-    main {
-      max-width: 760px;
+    button, input, textarea { font: inherit; }
+
+    button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
+      outline: 3px solid rgb(66 98 197 / 35%);
+      outline-offset: 2px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 0 24px;
+      height: 64px;
+      color: #fff;
+      background: var(--rail);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      color: inherit;
+      text-decoration: none;
+      font-weight: 650;
+      font-size: 17px;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 32px;
+      height: 32px;
+      place-items: center;
+      border: 1px solid rgb(255 255 255 / 28%);
+      border-radius: 10px 10px 10px 4px;
+      background: #294265;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .brand small {
+      margin-left: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgb(255 255 255 / 12%);
+      color: #c7d2e4;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .topbar .spacer { flex: 1; }
+
+    .back-link {
+      color: #c7d2e4;
+      text-decoration: none;
+      font-size: 14px;
+    }
+
+    .back-link:hover { color: #fff; }
+
+    .page {
+      max-width: 980px;
       margin: 0 auto;
-      padding: 32px;
-      border: 1px solid #e1e7f0;
-      border-radius: 16px;
-      background: #fff;
-      box-shadow: 0 12px 36px rgb(23 32 51 / 8%);
+      padding: 26px 20px 60px;
+    }
+
+    .hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
     }
 
     h1 {
-      margin-top: 0;
-      font-size: 1.7rem;
+      margin: 0;
+      font-size: 26px;
+      letter-spacing: -.01em;
     }
 
-    .hint {
-      color: #536179;
+    .hero p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 14px;
       line-height: 1.6;
+    }
+
+    .stats {
+      display: flex;
+      gap: 10px;
+    }
+
+    .stat {
+      min-width: 104px;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      text-align: center;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 22px;
+      color: var(--blue-dark);
+    }
+
+    .stat span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--paper);
+      box-shadow: 0 10px 30px rgb(23 36 58 / 6%);
+      overflow: hidden;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 10px 14px 0;
+      border-bottom: 1px solid var(--line);
+      background: var(--soft);
+    }
+
+    .tab {
+      position: relative;
+      padding: 11px 16px 13px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+      cursor: pointer;
+      border-radius: 8px 8px 0 0;
+    }
+
+    .tab:hover { color: var(--ink); }
+
+    .tab[aria-selected="true"] { color: var(--blue-dark); }
+
+    .tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: -1px;
+      height: 3px;
+      border-radius: 3px 3px 0 0;
+      background: var(--blue);
+    }
+
+    .panel { padding: 24px; }
+
+    .panel[hidden] { display: none; }
+
+    .hint {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.7;
+    }
+
+    .hint code {
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #eef2f8;
+      font-size: 12.5px;
     }
 
     label {
       display: block;
-      margin: 20px 0 7px;
-      font-weight: 600;
+      margin: 16px 0 6px;
+      font-size: 13.5px;
+      font-weight: 650;
     }
 
-    input,
-    textarea {
-      box-sizing: border-box;
+    .field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 16px 0 6px;
+      font-size: 13.5px;
+      font-weight: 650;
+    }
+
+    .field-label label { margin: 0; }
+
+    .counter { color: var(--muted); font-weight: 400; font-size: 12px; }
+
+    input[type="text"], input[type="url"], input[type="password"], textarea {
       width: 100%;
       padding: 11px 12px;
       border: 1px solid #cbd4e1;
-      border-radius: 8px;
-      font: inherit;
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 14.5px;
+    }
+
+    input:focus, textarea:focus {
+      border-color: var(--blue);
+      outline: 3px solid rgb(66 99 235 / 14%);
     }
 
     textarea {
-      min-height: 260px;
+      min-height: 240px;
       resize: vertical;
+      line-height: 1.65;
     }
 
-    input:focus,
-    textarea:focus {
-      border-color: #4263eb;
-      outline: 3px solid rgb(66 99 235 / 16%);
+    .url-row {
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
     }
 
-    button {
-      margin-top: 20px;
+    .url-row input { flex: 1; min-width: 0; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
       padding: 11px 18px;
-      border: 0;
-      border-radius: 8px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: var(--blue-dark);
       color: #fff;
-      background: #3156d3;
-      font: inherit;
-      font-weight: 600;
+      font-weight: 650;
+      font-size: 14px;
       cursor: pointer;
+      white-space: nowrap;
+      transition: filter 120ms ease, background-color 120ms ease;
     }
 
-    button:disabled {
-      cursor: wait;
-      opacity: .65;
+    .btn:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn:disabled { opacity: .6; cursor: wait; }
+
+    .btn-ghost {
+      background: #fff;
+      border-color: #cbd4e1;
+      color: var(--ink);
     }
 
-    #status {
-      min-height: 1.5em;
+    .btn-ghost:hover:not(:disabled) { border-color: var(--blue); filter: none; }
+
+    .btn-danger {
+      background: #fff;
+      border-color: #f0b4ae;
+      color: var(--red);
+    }
+
+    .btn-danger:hover:not(:disabled) { background: #fdf2f1; filter: none; }
+
+    .btn-sm { padding: 7px 11px; font-size: 12.5px; border-radius: 7px; }
+
+    .token-details {
+      margin-top: 14px;
+      border: 1px dashed #cbd4e1;
+      border-radius: 10px;
+      padding: 10px 14px;
+      background: var(--soft);
+    }
+
+    .token-details summary {
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .token-details .token-body { padding-top: 10px; }
+    .token-details input { margin-top: 6px; }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
       margin-top: 18px;
-      line-height: 1.5;
+      flex-wrap: wrap;
+    }
+
+    .result {
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--soft);
+      font-size: 13.5px;
+      line-height: 1.65;
       overflow-wrap: anywhere;
     }
 
-    #status[data-kind="error"] {
-      color: #b42318;
+    .result[data-kind="success"] {
+      border-color: #abefc6;
+      background: #ecfdf3;
+      color: #085d3a;
     }
 
-    #status[data-kind="success"] {
-      color: #067647;
+    .result[data-kind="error"] {
+      border-color: #fecdca;
+      background: #fef3f2;
+      color: var(--red);
     }
 
-    code {
-      padding: 2px 5px;
-      border-radius: 4px;
+    .result[data-kind="pending"] {
+      border-color: #c7d7fe;
+      background: #eef4ff;
+      color: #2c4a9e;
+    }
+
+    .result:empty { display: none; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .search-row {
+      display: flex;
+      gap: 10px;
+      flex: 1;
+      min-width: 260px;
+    }
+
+    .search-row input { flex: 1; min-width: 0; }
+
+    .muted { color: var(--muted); font-size: 13px; }
+
+    .doc-list { display: grid; gap: 12px; }
+
+    .doc {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: #fff;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    .doc:hover { border-color: #b9c6dc; box-shadow: 0 6px 18px rgb(23 36 58 / 6%); }
+
+    .doc-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 8px 12px;
+    }
+
+    .doc-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
       background: #eef2f8;
+      color: #4a5870;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
     }
 
-    @media (max-width: 520px) {
-      body {
-        padding: 16px 10px;
-      }
+    .badge-blue { background: #e8efff; color: var(--blue-dark); }
+    .badge-orange { background: #fff1e8; color: #b54d1d; }
 
-      main {
-        padding: 22px 18px;
-      }
+    .doc-source {
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    .doc-source a { color: var(--blue-dark); text-decoration: none; }
+    .doc-source a:hover { text-decoration: underline; }
+
+    .doc-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    .doc-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    .chunk-viewer {
+      margin-top: 16px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--soft);
+      overflow: hidden;
+    }
+
+    .chunk-viewer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+
+    .chunk-viewer-head strong { font-size: 14px; }
+
+    .chunk-list {
+      display: grid;
+      gap: 10px;
+      padding: 14px;
+      max-height: 560px;
+      overflow: auto;
+    }
+
+    .chunk {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      padding: 12px 14px;
+    }
+
+    .chunk-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .chunk pre {
+      margin: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-family: "Cascadia Code", "Consolas", "Microsoft YaHei", monospace;
+      font-size: 13px;
+      line-height: 1.7;
+      color: #26344c;
+    }
+
+    .hits { display: grid; gap: 10px; margin-bottom: 18px; }
+
+    .hit {
+      border: 1px solid #d5dff5;
+      border-radius: 12px;
+      background: #f8faff;
+      padding: 12px 14px;
+    }
+
+    .hit-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+
+    .hit-head strong { font-size: 14px; }
+
+    .hit-body {
+      margin: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      line-height: 1.7;
+      color: #34425a;
+    }
+
+    mark {
+      background: #fff0b8;
+      color: inherit;
+      padding: 0 2px;
+      border-radius: 3px;
+    }
+
+    .empty {
+      padding: 34px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      border: 1px dashed var(--line);
+      border-radius: 12px;
+      background: var(--soft);
+    }
+
+    .notice {
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #fecdca;
+      background: #fef3f2;
+      color: var(--red);
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+
+    .notice[hidden] { display: none; }
+
+    .spinner {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      margin-right: 6px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      vertical-align: -2px;
+      animation: spin .7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 640px) {
+      .topbar { padding: 0 14px; gap: 10px; }
+      .brand small { display: none; }
+      .page { padding: 18px 12px 40px; }
+      .panel { padding: 18px 14px; }
+      .url-row { flex-direction: column; }
+      .stat { min-width: 84px; }
     }
   </style>
 </head>
 <body>
-  <main>
-    <h1>Vesper 知识库录入</h1>
-    <p class="hint">填写文档内容并保存到已配置的 MySQL 知识库。保存成功后，文档会被拆分成知识块供检索使用。</p>
-    <p class="hint">此页面只负责录入，不会立即训练模型。需要微调时，请在项目目录运行 <code>py training\code_train.py --knowledge-base</code>。</p>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">V</span>
+      Vesper <small>知识库</small>
+    </a>
+    <span class="spacer"></span>
+    <a class="back-link" href="/">← 返回对话</a>
+  </header>
 
-    <form id="document-form">
-      <label for="title">标题 <span aria-hidden="true">*</span></label>
-      <input id="title" name="title" maxlength="255" required autocomplete="off">
+  <main class="page">
+    <section class="hero">
+      <div>
+        <h1>知识库</h1>
+        <p>输入网页链接即可抓取正文存入知识库；也可以手动粘贴文本。内容会按标题、段落、代码块切成带章节路径的知识块，供对话检索引用与微调训练。</p>
+      </div>
+      <div class="stats">
+        <div class="stat"><strong id="stat-documents">–</strong><span>文档</span></div>
+        <div class="stat"><strong id="stat-chunks">–</strong><span>知识块</span></div>
+      </div>
+    </section>
 
-      <label for="source">来源（可选）</label>
-      <input id="source" name="source" maxlength="1024" placeholder="例如：内部文档、网页地址或文件名" autocomplete="off">
+    <div id="global-notice" class="notice" hidden></div>
 
-      <label for="content">文档内容 <span aria-hidden="true">*</span></label>
-      <textarea id="content" name="content" required placeholder="粘贴要保存到知识库的文本内容"></textarea>
+    <section class="card">
+      <div class="tabs" role="tablist" aria-label="知识库操作">
+        <button class="tab" id="tab-url" role="tab" aria-selected="true" aria-controls="panel-url" type="button">URL 导入</button>
+        <button class="tab" id="tab-text" role="tab" aria-selected="false" aria-controls="panel-text" type="button">文本录入</button>
+        <button class="tab" id="tab-library" role="tab" aria-selected="false" aria-controls="panel-library" type="button">知识库管理</button>
+      </div>
 
-      <button id="submit-button" type="submit">保存到知识库</button>
-    </form>
-    <div id="status" role="status" aria-live="polite"></div>
+      <!-- URL 导入 -->
+      <div class="panel" id="panel-url" role="tabpanel" aria-labelledby="tab-url">
+        <p class="hint">
+          粘贴一个公开网页地址，后端会抓取页面并自动提取标题与正文（去掉导航、页脚、脚本、样式等噪音），再按标题层级和段落拆成知识块。
+          同一个 URL 再次导入会<strong>覆盖更新</strong>原来的文档，不会产生重复条目。
+          默认只允许公网地址；如果页面在本机、局域网、Tailscale 或代理 fake-ip 上，需要在启动 API 时设置 <code>VESPER_INGEST_ALLOW_PRIVATE_URLS=1</code>。
+        </p>
+
+        <form id="url-form">
+          <label for="url-input">网页地址</label>
+          <div class="url-row">
+            <input id="url-input" name="url" type="url" required placeholder="https://example.com/article" autocomplete="off">
+            <button id="url-button" class="btn" type="submit">抓取并存入知识库</button>
+          </div>
+
+          <details class="token-details" id="token-details">
+            <summary>导入令牌（需要 VESPER_INGEST_TOKEN）</summary>
+            <div class="token-body">
+              <div class="muted">启动 API 时如果设置了 <code>VESPER_INGEST_TOKEN</code>，这里要填同一个值；未设置时可留空。</div>
+              <label for="token-input">Authorization Token</label>
+              <input id="token-input" type="password" placeholder="Bearer token" autocomplete="off" spellcheck="false">
+            </div>
+          </details>
+        </form>
+
+        <div id="url-result" class="result" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- 文本录入 -->
+      <div class="panel" id="panel-text" role="tabpanel" aria-labelledby="tab-text" hidden>
+        <p class="hint">
+          直接粘贴 Markdown 或纯文本。用 <code># 一级标题</code>、<code>## 二级标题</code> 组织内容，系统会按章节切块并在检索时告诉你出处章节；代码块请用三反引号包裹。
+        </p>
+
+        <form id="document-form">
+          <div class="field-label">
+            <label for="title">标题 <span aria-hidden="true">*</span></label>
+            <span class="counter" id="title-counter">0 / 255</span>
+          </div>
+          <input id="title" name="title" type="text" maxlength="255" required autocomplete="off" placeholder="例如：Vesper 部署指南">
+
+          <label for="source">来源（可选）</label>
+          <input id="source" name="source" type="text" maxlength="1024" placeholder="例如：内部文档、文件名或网页地址" autocomplete="off">
+
+          <div class="field-label">
+            <label for="content">文档内容 <span aria-hidden="true">*</span></label>
+            <span class="counter" id="content-counter">0 / 1,000,000</span>
+          </div>
+          <textarea id="content" name="content" required placeholder="# 章节标题&#10;&#10;粘贴要保存到知识库的内容……"></textarea>
+
+          <div class="actions">
+            <button id="submit-button" class="btn" type="submit">保存到知识库</button>
+            <span class="muted">保存成功后可在「知识库管理」中查看切分出的知识块。</span>
+          </div>
+        </form>
+
+        <div id="text-result" class="result" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- 知识库管理 -->
+      <div class="panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
+        <div class="toolbar">
+          <form id="search-form" class="search-row">
+            <input id="search-input" type="text" placeholder="搜索知识库（例如：如何配置 MySQL）" maxlength="500" autocomplete="off">
+            <button id="search-button" class="btn btn-ghost" type="submit">检索</button>
+          </form>
+          <button id="refresh-button" class="btn btn-ghost" type="button">刷新列表</button>
+        </div>
+
+        <div id="search-result" class="result" role="status" aria-live="polite"></div>
+        <div id="hits" class="hits"></div>
+
+        <div id="doc-list" class="doc-list"></div>
+        <div id="chunk-viewer" class="chunk-viewer" hidden></div>
+      </div>
+    </section>
   </main>
 
   <script>
-    const form = document.querySelector("#document-form");
-    const button = document.querySelector("#submit-button");
-    const status = document.querySelector("#status");
+    const $ = (selector) => document.querySelector(selector);
     const encoder = new TextEncoder();
+    const TOKEN_KEY = "vesper_ingest_token";
 
-    function showStatus(message, kind) {
-      status.textContent = message;
-      status.dataset.kind = kind;
+    const tabs = [
+      { tab: $("#tab-url"), panel: $("#panel-url") },
+      { tab: $("#tab-text"), panel: $("#panel-text") },
+      { tab: $("#tab-library"), panel: $("#panel-library") },
+    ];
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
     }
 
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const documentData = {
-        title: form.elements.title.value.trim(),
-        source: form.elements.source.value.trim() || null,
-        content: form.elements.content.value.trim(),
-      };
+    function setResult(element, message, kind) {
+      element.innerHTML = message ? escapeHtml(message).replaceAll("\n", "<br>") : "";
+      if (kind) element.dataset.kind = kind;
+      else delete element.dataset.kind;
+    }
 
-      if (!documentData.title || !documentData.content) {
-        showStatus("请填写标题和文档内容。", "error");
+    function formatTime(unixSeconds) {
+      if (!unixSeconds) return "—";
+      const date = new Date(unixSeconds * 1000);
+      const pad = (value) => String(value).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function setBusy(button, busy, label) {
+      if (busy) {
+        button.dataset.label = button.textContent;
+        button.innerHTML = `<span class="spinner"></span>${escapeHtml(label || "处理中…")}`;
+        button.disabled = true;
+      } else {
+        button.textContent = button.dataset.label || button.textContent;
+        button.disabled = false;
+      }
+    }
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        method: options.method || "GET",
+        headers: {
+          ...(options.body ? { "Content-Type": "application/json" } : {}),
+          ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+        },
+        body: options.body ? JSON.stringify(options.body) : undefined,
+      });
+      const text = await response.text();
+      let data = {};
+      if (text) {
+        try { data = JSON.parse(text); } catch { data = { message: text }; }
+      }
+      if (!response.ok) {
+        const detail = data.error?.message || data.message || data.error || text || `HTTP ${response.status}`;
+        const error = new Error(`${detail}（HTTP ${response.status}）`);
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    function switchTab(target) {
+      for (const item of tabs) {
+        const active = item.tab === target;
+        item.tab.setAttribute("aria-selected", active ? "true" : "false");
+        item.panel.hidden = !active;
+      }
+      if (target === $("#tab-library")) {
+        loadDocuments();
+      }
+    }
+
+    for (const item of tabs) {
+      item.tab.addEventListener("click", () => switchTab(item.tab));
+    }
+
+    // ------------------------------------------------------------------ 统计与文档列表
+    const docList = $("#doc-list");
+    const chunkViewer = $("#chunk-viewer");
+    let viewerDocumentId = null;
+
+    function showDisabledNotice(error) {
+      const notice = $("#global-notice");
+      if (error.status === 503) {
+        notice.textContent = `知识库未启用：${error.message}。请确认 MySQL 已启动、项目根目录存在 mysql-url.local，然后重启 vesper-api。`;
+        notice.hidden = false;
+      } else {
+        notice.hidden = true;
+      }
+    }
+
+    async function loadDocuments() {
+      try {
+        const data = await api("/v1/knowledge/documents");
+        $("#global-notice").hidden = true;
+        $("#stat-documents").textContent = data.total_documents ?? data.documents.length;
+        $("#stat-chunks").textContent = data.total_chunks ?? 0;
+        renderDocuments(data.documents || []);
+      } catch (error) {
+        showDisabledNotice(error);
+        docList.innerHTML = `<div class="empty">加载文档列表失败：${escapeHtml(error.message)}</div>`;
+      }
+    }
+
+    function renderDocuments(documents) {
+      if (!documents.length) {
+        docList.innerHTML = `<div class="empty">知识库还是空的。去「URL 导入」抓取一篇网页，或在「文本录入」里粘贴一段内容吧。</div>`;
         return;
       }
-      if (encoder.encode(documentData.title).length > 255) {
-        showStatus("标题不能超过 255 字节。", "error");
+      docList.innerHTML = documents.map((doc) => {
+        const isUrl = doc.source && /^https?:\/\//i.test(doc.source);
+        const sourceHtml = doc.source
+          ? (isUrl
+              ? `来源：<a href="${escapeHtml(doc.source)}" target="_blank" rel="noreferrer noopener">${escapeHtml(doc.source)}</a>`
+              : `来源：${escapeHtml(doc.source)}`)
+          : "来源：手动录入";
+        const updated = doc.updated_at && doc.updated_at !== doc.created_at
+          ? `更新于 ${formatTime(doc.updated_at)}`
+          : `创建于 ${formatTime(doc.created_at)}`;
+        return `
+          <article class="doc" data-id="${doc.id}">
+            <div class="doc-head">
+              <h3 class="doc-title">${escapeHtml(doc.title)}</h3>
+              <span class="badge badge-blue">#${doc.id}</span>
+              <span class="badge badge-orange">${doc.chunks} 个知识块</span>
+            </div>
+            <div class="doc-source">${sourceHtml}</div>
+            <div class="doc-meta"><span>${updated}</span></div>
+            <div class="doc-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-action="view" data-id="${doc.id}">查看知识块</button>
+              <button class="btn btn-danger btn-sm" type="button" data-action="delete" data-id="${doc.id}">删除</button>
+            </div>
+          </article>`;
+      }).join("");
+    }
+
+    docList.addEventListener("click", async (event) => {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const id = Number(button.dataset.id);
+      if (button.dataset.action === "view") {
+        await viewDocument(id);
+      } else if (button.dataset.action === "delete") {
+        if (!window.confirm(`确定删除文档 #${id} 吗？它的所有知识块也会被一起删除。`)) return;
+        setBusy(button, true, "删除中");
+        try {
+          await api(`/v1/knowledge/documents/${id}`, { method: "DELETE" });
+          if (viewerDocumentId === id) {
+            chunkViewer.hidden = true;
+            chunkViewer.innerHTML = "";
+            viewerDocumentId = null;
+          }
+          await loadDocuments();
+        } catch (error) {
+          window.alert(`删除失败：${error.message}`);
+          setBusy(button, false);
+        }
+      }
+    });
+
+    async function viewDocument(id) {
+      chunkViewer.hidden = false;
+      chunkViewer.innerHTML = `<div class="chunk-viewer-head"><strong>正在加载文档 #${id} 的知识块…</strong></div>`;
+      try {
+        const data = await api(`/v1/knowledge/documents/${id}`);
+        viewerDocumentId = id;
+        const doc = data.document;
+        const chunks = data.chunks || [];
+        chunkViewer.innerHTML = `
+          <div class="chunk-viewer-head">
+            <strong>${escapeHtml(doc.title)} · ${chunks.length} 个知识块</strong>
+            <button class="btn btn-ghost btn-sm" type="button" id="close-viewer">收起</button>
+          </div>
+          <div class="chunk-list">
+            ${chunks.map((chunk) => `
+              <div class="chunk">
+                <div class="chunk-head">
+                  <span class="badge">块 ${chunk.chunk_index + 1}</span>
+                  ${chunk.heading ? `<span class="badge badge-blue">${escapeHtml(chunk.heading)}</span>` : ""}
+                </div>
+                <pre>${escapeHtml(chunk.content)}</pre>
+              </div>`).join("")}
+          </div>`;
+        $("#close-viewer").addEventListener("click", () => {
+          chunkViewer.hidden = true;
+          viewerDocumentId = null;
+        });
+        chunkViewer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } catch (error) {
+        chunkViewer.innerHTML = `<div class="chunk-viewer-head"><strong>加载失败：${escapeHtml(error.message)}</strong></div>`;
+      }
+    }
+
+    // ------------------------------------------------------------------ URL 导入
+    const urlForm = $("#url-form");
+    const urlInput = $("#url-input");
+    const urlButton = $("#url-button");
+    const urlResult = $("#url-result");
+    const tokenInput = $("#token-input");
+    const tokenDetails = $("#token-details");
+
+    tokenInput.value = sessionStorage.getItem(TOKEN_KEY) || "";
+    tokenInput.addEventListener("change", () => sessionStorage.setItem(TOKEN_KEY, tokenInput.value.trim()));
+    if (tokenInput.value) tokenDetails.open = true;
+
+    urlForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const url = urlInput.value.trim();
+      if (!/^https?:\/\//i.test(url)) {
+        setResult(urlResult, "请输入以 http:// 或 https:// 开头的网页地址。", "error");
+        return;
+      }
+      const token = tokenInput.value.trim();
+      sessionStorage.setItem(TOKEN_KEY, token);
+      setBusy(urlButton, true, "抓取中…");
+      setResult(urlResult, "正在抓取网页、提取正文并写入知识库，请稍候……", "pending");
+      try {
+        const data = await api("/v1/knowledge/ingest", { method: "POST", body: { url }, token });
+        const docs = data.documents || [];
+        const lines = docs.map((doc) => {
+          const action = doc.updated ? "已覆盖更新" : "已存入";
+          return `${action}：《${doc.title}》（文档 #${doc.id}，${doc.chunks} 个知识块）`;
+        });
+        setResult(urlResult, lines.join("\n"), "success");
+        urlInput.value = "";
+        await loadDocuments();
+      } catch (error) {
+        let message = `导入失败：${error.message}`;
+        if (error.status === 401) message += "\n请检查「导入令牌」是否与启动 API 时的 VESPER_INGEST_TOKEN 一致。";
+        if (error.status === 503) message += "\n请确认 API 已设置 VESPER_INGEST_TOKEN，并已连接 MySQL 知识库。";
+        setResult(urlResult, message, "error");
+      } finally {
+        setBusy(urlButton, false);
+      }
+    });
+
+    // ------------------------------------------------------------------ 文本录入
+    const documentForm = $("#document-form");
+    const submitButton = $("#submit-button");
+    const textResult = $("#text-result");
+    const titleInput = $("#title");
+    const contentInput = $("#content");
+
+    function updateCounters() {
+      $("#title-counter").textContent = `${titleInput.value.length} / 255`;
+      $("#content-counter").textContent = `${contentInput.value.length.toLocaleString()} / 1,000,000`;
+    }
+    titleInput.addEventListener("input", updateCounters);
+    contentInput.addEventListener("input", updateCounters);
+
+    documentForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const documentData = {
+        title: titleInput.value.trim(),
+        source: $("#source").value.trim() || null,
+        content: contentInput.value.trim(),
+      };
+      if (!documentData.title || !documentData.content) {
+        setResult(textResult, "请填写标题和文档内容。", "error");
+        return;
+      }
+      if ([...documentData.title].length > 255) {
+        setResult(textResult, "标题不能超过 255 个字符。", "error");
         return;
       }
       if (documentData.source && encoder.encode(documentData.source).length > 1024) {
-        showStatus("来源不能超过 1024 字节。", "error");
+        setResult(textResult, "来源不能超过 1024 字节。", "error");
         return;
       }
       if (encoder.encode(documentData.content).length > 1_000_000) {
-        showStatus("文档内容不能超过 1 MB。", "error");
+        setResult(textResult, "文档内容不能超过 1 MB。", "error");
         return;
       }
-
-      button.disabled = true;
-      showStatus("正在保存……", "pending");
+      setBusy(submitButton, true, "保存中…");
+      setResult(textResult, "正在切分知识块并保存……", "pending");
       try {
-        const response = await fetch("/v1/knowledge/documents", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(documentData),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          const detail = result.message || result.error || JSON.stringify(result);
-          throw new Error(`HTTP ${response.status}: ${detail}`);
-        }
-        showStatus(`保存成功：文档 ID ${result.id}，生成 ${result.chunks} 个知识块。`, "success");
-        form.reset();
+        const stored = await api("/v1/knowledge/documents", { method: "POST", body: documentData });
+        const action = stored.updated ? "已覆盖更新" : "保存成功";
+        setResult(textResult, `${action}：文档 #${stored.id}，生成 ${stored.chunks} 个知识块。`, "success");
+        documentForm.reset();
+        updateCounters();
+        await loadDocuments();
       } catch (error) {
-        showStatus(`保存失败：${error.message}。请确认 API 正在运行且已连接 MySQL。`, "error");
+        setResult(textResult, `保存失败：${error.message}。请确认 API 正在运行且已连接 MySQL。`, "error");
       } finally {
-        button.disabled = false;
+        setBusy(submitButton, false);
       }
     });
+
+    // ------------------------------------------------------------------ 检索
+    const searchForm = $("#search-form");
+    const searchInput = $("#search-input");
+    const searchButton = $("#search-button");
+    const searchResult = $("#search-result");
+    const hitsContainer = $("#hits");
+
+    function highlight(text, query) {
+      const escaped = escapeHtml(text);
+      const escapedQuery = escapeHtml(query);
+      if (!escapedQuery) return escaped;
+      return escaped.split(escapedQuery).join(`<mark>${escapedQuery}</mark>`);
+    }
+
+    searchForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const query = searchInput.value.trim();
+      if (!query) {
+        setResult(searchResult, "请输入搜索关键词。", "error");
+        return;
+      }
+      setBusy(searchButton, true, "检索中…");
+      setResult(searchResult, "", "");
+      hitsContainer.innerHTML = "";
+      try {
+        const hits = await api("/v1/knowledge/search", { method: "POST", body: { query, limit: 8 } });
+        if (!hits.length) {
+          setResult(searchResult, `没有找到与「${query}」相关的知识块。`, "pending");
+          return;
+        }
+        setResult(searchResult, `找到 ${hits.length} 条相关结果。`, "success");
+        hitsContainer.innerHTML = hits.map((hit) => {
+          const score = Number(hit.score || 0);
+          const sourceHtml = hit.source
+            ? (/^https?:\/\//i.test(hit.source)
+                ? `<a href="${escapeHtml(hit.source)}" target="_blank" rel="noreferrer noopener">来源</a>`
+                : `来源：${escapeHtml(hit.source)}`)
+            : "";
+          return `
+            <article class="hit">
+              <div class="hit-head">
+                <strong>${highlight(hit.title || `文档 #${hit.document_id}`, query)}</strong>
+                <span class="badge badge-blue">文档 #${hit.document_id} · 块 ${hit.chunk_index + 1}</span>
+                ${hit.heading ? `<span class="badge badge-orange">${escapeHtml(hit.heading)}</span>` : ""}
+                ${score > 0 ? `<span class="badge">相关度 ${score.toFixed(2)}</span>` : ""}
+                ${sourceHtml}
+              </div>
+              <p class="hit-body">${highlight(hit.content || "", query)}</p>
+            </article>`;
+        }).join("");
+      } catch (error) {
+        showDisabledNotice(error);
+        setResult(searchResult, `检索失败：${error.message}`, "error");
+      } finally {
+        setBusy(searchButton, false);
+      }
+    });
+
+    $("#refresh-button").addEventListener("click", () => {
+      loadDocuments();
+      setResult(searchResult, "", "");
+      hitsContainer.innerHTML = "";
+    });
+
+    // 初始化
+    updateCounters();
+    loadDocuments();
   </script>
 </body>
 </html>

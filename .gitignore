@@ -2,5 +2,6 @@
 /models/*.safetensors
 /models/*.pt
 /models/*.pth
+/mysql-url.local
 .venv/
 __pycache__/
