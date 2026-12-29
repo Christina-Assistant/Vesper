@@ -1,0 +1,1205 @@
+instruction,language,code
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示订单的结构体 Order，包含 id、created_at、name 字段，并派生常用序列化相关 trait。",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Order {
+    pub id: u64,
+    pub created_at: i64,
+    pub name: String,
+}"
+编写一个 Flutter 计数器 StatefulWidget TallyPage，每次点击增加 1，按钮使用 add 图标。,flutter-dart,"import 'package:flutter/material.dart';
+
+class TallyPage extends StatefulWidget {
+  const TallyPage({super.key});
+
+  @override
+  State<TallyPage> createState() => _TallyPageState();
+}
+
+class _TallyPageState extends State<TallyPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+编写一个 Flutter 计数器 StatefulWidget CounterPage，每次点击增加 5，按钮使用 exposure_plus_1 图标。,flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 5),
+        child: const Icon(Icons.exposure_plus_1),
+      ),
+    );
+  }
+}"
+"只给出代码，不要多余解释：
+编写一个 Flutter 计数器 StatefulWidget ScorePage，每次点击增加 1，按钮使用 add 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class ScorePage extends StatefulWidget {
+  const ScorePage({super.key});
+
+  @override
+  State<ScorePage> createState() => _ScorePageState();
+}
+
+class _ScorePageState extends State<ScorePage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个用户卡片组件 UserCard，显示 title、subtitle、price 和 info_outline 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class UserCard extends StatelessWidget {
+  const UserCard({super.key, required this.title, required this.subtitle, required this.price});
+
+  final String title;
+  final String subtitle;
+  final double price;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Text('$price'),
+      ),
+    );
+  }
+}"
+实现一个带加载、成功和错误状态的 React 异步员工列表组件 EmployeeList，数据来自 /api/employees。,react-typescript,"import { useEffect, useState } from 'react';
+
+type Employee = {
+  id: number;
+  name: string;
+  active: boolean;
+};
+
+export function EmployeeList() {
+  const [items, setItems] = useState<Employee[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/employees')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Employee[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"按惯用写法实现：
+实现一个带加载、成功和错误状态的 React 异步用户列表组件 UserList，数据来自 /api/users。",react-typescript,"import { useEffect, useState } from 'react';
+
+type User = {
+  id: number;
+  name: string;
+  price: number;
+};
+
+export function UserList() {
+  const [items, setItems] = useState<User[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/users')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<User[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"只给出代码，不要多余解释：
+编写一个 Flutter 计数器 StatefulWidget CounterPage，每次点击增加 5，按钮使用 exposure_plus_1 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 5),
+        child: const Icon(Icons.exposure_plus_1),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+创建一个 React + TypeScript 按钮组件 SubmitButton，接收 label、disabled、variant、size 属性。",react-typescript,"type SubmitButtonProps = {
+  label: string;
+  disabled?: boolean;
+  variant?: 'primary' | 'secondary';
+  size?: 'small' | 'medium' | 'large';
+  onClick?: () => void;
+};
+
+export function SubmitButton({ label, disabled = false, variant = 'primary', size = 'medium', onClick }: SubmitButtonProps) {
+  return <button type=""button"" disabled={disabled} data-variant={variant} data-size={size} onClick={onClick}>{label}</button>;
+}"
+实现一个带加载、成功和错误状态的 React 异步设备列表组件 DeviceList，数据来自 /api/devices。,react-typescript,"import { useEffect, useState } from 'react';
+
+type Device = {
+  id: number;
+  name: string;
+};
+
+export function DeviceList() {
+  const [items, setItems] = useState<Device[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/devices')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Device[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+实现一个带加载、成功和错误状态的 React 异步工单列表组件 TicketList，数据来自 /api/tickets。,react-typescript,"import { useEffect, useState } from 'react';
+
+type Ticket = {
+  id: number;
+  name: string;
+  price: number;
+  email: string;
+};
+
+export function TicketList() {
+  const [items, setItems] = useState<Ticket[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/tickets')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Ticket[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 React 状态计数器组件 StepCounter，初始值 10，每次增加 5，并支持重置。",react-typescript,"import { useState } from 'react';
+
+export function StepCounter() {
+  const [count, setCount] = useState(10);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 5)}>增加</button>
+      <button onClick={() => setCount(10)}>重置</button>
+    </main>
+  );
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义一个表示发票的结构体 Invoice，包含 id、active、owner_id 字段，并派生常用序列化相关 trait。",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Invoice {
+    pub id: u64,
+    pub active: bool,
+    pub owner_id: Option<u64>,
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的 React 异步工单列表组件 TicketList，数据来自 /api/tickets。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Ticket = {
+  id: number;
+  name: string;
+  tags: string[];
+  price: number;
+};
+
+export function TicketList() {
+  const [items, setItems] = useState<Ticket[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/tickets')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Ticket[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的 React 异步图书列表组件 BookList，数据来自 /api/books。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Book = {
+  id: number;
+  name: string;
+};
+
+export function BookList() {
+  const [items, setItems] = useState<Book[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/books')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Book[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"只给出代码，不要多余解释：
+编写一个 Flutter 计数器 StatefulWidget TallyPage，每次点击增加 2，按钮使用 plus_one 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class TallyPage extends StatefulWidget {
+  const TallyPage({super.key});
+
+  @override
+  State<TallyPage> createState() => _TallyPageState();
+}
+
+class _TallyPageState extends State<TallyPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 2),
+        child: const Icon(Icons.plus_one),
+      ),
+    );
+  }
+}"
+用 Rust 定义一个表示发票的结构体 Invoice，包含 id、price_cents、name 字段，并派生常用序列化相关 trait。,rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Invoice {
+    pub id: u64,
+    pub price_cents: u32,
+    pub name: String,
+}"
+"按惯用写法实现：
+用 Rust 定义一个表示商品的结构体 Product，包含 id、price_cents、owner_id、name 字段，并派生常用序列化相关 trait。",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Product {
+    pub id: u64,
+    pub price_cents: u32,
+    pub owner_id: Option<u64>,
+    pub name: String,
+}"
+"只给出代码，不要多余解释：
+用 Rust 定义任务状态枚举 Status（Pending, Running, Done, Failed），并实现返回小写名称的 as_str 方法。",rust,"#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Pending => ""pending"",
+            Status::Running => ""running"",
+            Status::Done => ""done"",
+            Status::Failed => ""failed"",
+        }
+    }
+}"
+"按惯用写法实现：
+编写一个 Flutter 计数器 StatefulWidget CounterPage，每次点击增加 5，按钮使用 exposure_plus_1 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 5),
+        child: const Icon(Icons.exposure_plus_1),
+      ),
+    );
+  }
+}"
+"按惯用写法实现：
+编写一个 Flutter 计数器 StatefulWidget TallyPage，每次点击增加 2，按钮使用 plus_one 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class TallyPage extends StatefulWidget {
+  const TallyPage({super.key});
+
+  @override
+  State<TallyPage> createState() => _TallyPageState();
+}
+
+class _TallyPageState extends State<TallyPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 2),
+        child: const Icon(Icons.plus_one),
+      ),
+    );
+  }
+}"
+"按惯用写法实现：
+用 Flutter 创建一个用户卡片组件 UserCard，显示 title、subtitle、price 和 info_outline 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class UserCard extends StatelessWidget {
+  const UserCard({super.key, required this.title, required this.subtitle, required this.price});
+
+  final String title;
+  final String subtitle;
+  final double price;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Text('$price'),
+      ),
+    );
+  }
+}"
+"只给出代码，不要多余解释：
+编写一个 React 状态计数器组件 StepCounter，初始值 10，每次增加 5，并支持重置。",react-typescript,"import { useState } from 'react';
+
+export function StepCounter() {
+  const [count, setCount] = useState(10);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 5)}>增加</button>
+      <button onClick={() => setCount(10)}>重置</button>
+    </main>
+  );
+}"
+"只给出代码，不要多余解释：
+实现一个带加载、成功和错误状态的 React 异步课程列表组件 CourseList，数据来自 /api/courses。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Course = {
+  id: number;
+  name: string;
+  tags: string[];
+};
+
+export function CourseList() {
+  const [items, setItems] = useState<Course[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/courses')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Course[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+用 Flutter 创建一个用户卡片组件 UserCard，显示 title、subtitle、price 和 info_outline 图标。,flutter-dart,"import 'package:flutter/material.dart';
+
+class UserCard extends StatelessWidget {
+  const UserCard({super.key, required this.title, required this.subtitle, required this.price});
+
+  final String title;
+  final String subtitle;
+  final double price;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Text('$price'),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的 React 异步用户列表组件 UserList，数据来自 /api/users。",react-typescript,"import { useEffect, useState } from 'react';
+
+type User = {
+  id: number;
+  name: string;
+  price: number;
+};
+
+export function UserList() {
+  const [items, setItems] = useState<User[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/users')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<User[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"按惯用写法实现：
+实现一个带加载、成功和错误状态的 React 异步商品列表组件 ProductList，数据来自 /api/products。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Product = {
+  id: number;
+  name: string;
+  tags: string[];
+  email: string;
+};
+
+export function ProductList() {
+  const [items, setItems] = useState<Product[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/products')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Product[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个用户卡片组件 UserCard，显示 title、subtitle 和 star 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class UserCard extends StatelessWidget {
+  const UserCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.star),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget ScorePage，每次点击增加 2，按钮使用 plus_one 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class ScorePage extends StatefulWidget {
+  const ScorePage({super.key});
+
+  @override
+  State<ScorePage> createState() => _ScorePageState();
+}
+
+class _ScorePageState extends State<ScorePage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 2),
+        child: const Icon(Icons.plus_one),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Flutter 创建一个传感器卡片组件 SensorCard，显示 title、subtitle、count 和 book 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class SensorCard extends StatelessWidget {
+  const SensorCard({super.key, required this.title, required this.subtitle, required this.count});
+
+  final String title;
+  final String subtitle;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.book),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Text('$count'),
+      ),
+    );
+  }
+}"
+"只给出代码，不要多余解释：
+用 Flutter 创建一个图书卡片组件 BookCard，显示 title、subtitle、enabled 和 star 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class BookCard extends StatelessWidget {
+  const BookCard({super.key, required this.title, required this.subtitle, required this.enabled});
+
+  final String title;
+  final String subtitle;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.star),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Text('$enabled'),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 定义任务状态枚举 Status（Pending, Running, Done, Failed），并实现返回小写名称的 as_str 方法。",rust,"#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Pending => ""pending"",
+            Status::Running => ""running"",
+            Status::Done => ""done"",
+            Status::Failed => ""failed"",
+        }
+    }
+}"
+"用 Rust 定义任务状态枚举 Status（Pending, Running, Done, Failed），并实现返回小写名称的 as_str 方法。",rust,"#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Pending => ""pending"",
+            Status::Running => ""running"",
+            Status::Done => ""done"",
+            Status::Failed => ""failed"",
+        }
+    }
+}"
+"按惯用写法实现：
+用 Rust 定义任务状态枚举 Status（Pending, Running, Done, Failed），并实现返回小写名称的 as_str 方法。",rust,"#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Pending => ""pending"",
+            Status::Running => ""running"",
+            Status::Done => ""done"",
+            Status::Failed => ""failed"",
+        }
+    }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的 React 异步设备列表组件 DeviceList，数据来自 /api/devices。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Device = {
+  id: number;
+  name: string;
+};
+
+export function DeviceList() {
+  const [items, setItems] = useState<Device[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/devices')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Device[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"只给出代码，不要多余解释：
+编写一个 Flutter 计数器 StatefulWidget TallyPage，每次点击增加 1，按钮使用 add 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class TallyPage extends StatefulWidget {
+  const TallyPage({super.key});
+
+  @override
+  State<TallyPage> createState() => _TallyPageState();
+}
+
+class _TallyPageState extends State<TallyPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"只给出代码，不要多余解释：
+编写一个 React 状态计数器组件 StepCounter，初始值 0，每次增加 10，并支持重置。",react-typescript,"import { useState } from 'react';
+
+export function StepCounter() {
+  const [count, setCount] = useState(0);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 10)}>增加</button>
+      <button onClick={() => setCount(0)}>重置</button>
+    </main>
+  );
+}"
+实现一个带加载、成功和错误状态的 React 异步工单列表组件 TicketList，数据来自 /api/tickets。,react-typescript,"import { useEffect, useState } from 'react';
+
+type Ticket = {
+  id: number;
+  name: string;
+  active: boolean;
+};
+
+export function TicketList() {
+  const [items, setItems] = useState<Ticket[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/tickets')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Ticket[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+编写一个 Flutter 计数器 StatefulWidget TallyPage，每次点击增加 2，按钮使用 plus_one 图标。,flutter-dart,"import 'package:flutter/material.dart';
+
+class TallyPage extends StatefulWidget {
+  const TallyPage({super.key});
+
+  @override
+  State<TallyPage> createState() => _TallyPageState();
+}
+
+class _TallyPageState extends State<TallyPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 2),
+        child: const Icon(Icons.plus_one),
+      ),
+    );
+  }
+}"
+"按惯用写法实现：
+用 Rust 实现函数 dedupe_u32，对 u32 整数 向量去重并保持原有顺序。",rust,"use std::collections::HashSet;
+
+pub fn dedupe_u32(values: Vec<u32>) -> Vec<u32> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(*value))
+        .collect()
+}"
+实现一个带加载、成功和错误状态的 React 异步订单列表组件 OrderList，数据来自 /api/orders。,react-typescript,"import { useEffect, useState } from 'react';
+
+type Order = {
+  id: number;
+  name: string;
+  email: string;
+  tags: string[];
+};
+
+export function OrderList() {
+  const [items, setItems] = useState<Order[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/orders')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Order[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"按惯用写法实现：
+编写一个 Flutter 计数器 StatefulWidget ScorePage，每次点击增加 1，按钮使用 add 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class ScorePage extends StatefulWidget {
+  const ScorePage({super.key});
+
+  @override
+  State<ScorePage> createState() => _ScorePageState();
+}
+
+class _ScorePageState extends State<ScorePage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count++),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"只给出代码，不要多余解释：
+用 Rust 定义一个表示设备的结构体 Device，包含 id、email、quantity、active、score 字段，并派生常用序列化相关 trait。",rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: u64,
+    pub email: String,
+    pub quantity: u32,
+    pub active: bool,
+    pub score: f64,
+}"
+创建一个 React + TypeScript 按钮组件 IconButton，接收 label、disabled、size 属性。,react-typescript,"type IconButtonProps = {
+  label: string;
+  disabled?: boolean;
+  size?: 'small' | 'medium' | 'large';
+  onClick?: () => void;
+};
+
+export function IconButton({ label, disabled = false, size = 'medium', onClick }: IconButtonProps) {
+  return <button type=""button"" disabled={disabled} data-size={size} onClick={onClick}>{label}</button>;
+}"
+"只给出代码，不要多余解释：
+编写一个 React 状态计数器组件 StepCounter，初始值 10，每次增加 1，并支持重置。",react-typescript,"import { useState } from 'react';
+
+export function StepCounter() {
+  const [count, setCount] = useState(10);
+  return (
+    <main>
+      <output>{count}</output>
+      <button onClick={() => setCount(value => value + 1)}>增加</button>
+      <button onClick={() => setCount(10)}>重置</button>
+    </main>
+  );
+}"
+"只给出代码，不要多余解释：
+用 Rust 实现函数 dedupe_u32，对 u32 整数 向量去重并保持原有顺序。",rust,"use std::collections::HashSet;
+
+pub fn dedupe_u32(values: Vec<u32>) -> Vec<u32> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(*value))
+        .collect()
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget TallyPage，每次点击增加 2，按钮使用 plus_one 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class TallyPage extends StatefulWidget {
+  const TallyPage({super.key});
+
+  @override
+  State<TallyPage> createState() => _TallyPageState();
+}
+
+class _TallyPageState extends State<TallyPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 2),
+        child: const Icon(Icons.plus_one),
+      ),
+    );
+  }
+}"
+用 Rust 定义一个表示设备的结构体 Device，包含 id、tags、price_cents 字段，并派生常用序列化相关 trait。,rust,"use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: u64,
+    pub tags: Vec<String>,
+    pub price_cents: u32,
+}"
+实现一个带加载、成功和错误状态的 React 异步传感器列表组件 SensorList，数据来自 /api/sensors。,react-typescript,"import { useEffect, useState } from 'react';
+
+type Sensor = {
+  id: number;
+  name: string;
+  price: number;
+};
+
+export function SensorList() {
+  const [items, setItems] = useState<Sensor[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/sensors')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Sensor[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"只给出代码，不要多余解释：
+用 Flutter 创建一个用户卡片组件 UserCard，显示 title、subtitle 和 shopping_cart 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class UserCard extends StatelessWidget {
+  const UserCard({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.shopping_cart),
+        title: Text(title),
+        subtitle: Text(subtitle),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的 React 异步课程列表组件 CourseList，数据来自 /api/courses。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Course = {
+  id: number;
+  name: string;
+  tags: string[];
+};
+
+export function CourseList() {
+  const [items, setItems] = useState<Course[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/courses')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Course[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+实现一个带加载、成功和错误状态的 React 异步工单列表组件 TicketList，数据来自 /api/tickets。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Ticket = {
+  id: number;
+  name: string;
+  active: boolean;
+  price: number;
+};
+
+export function TicketList() {
+  const [items, setItems] = useState<Ticket[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/tickets')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Ticket[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"按惯用写法实现：
+实现一个带加载、成功和错误状态的 React 异步图书列表组件 BookList，数据来自 /api/books。",react-typescript,"import { useEffect, useState } from 'react';
+
+type Book = {
+  id: number;
+  name: string;
+};
+
+export function BookList() {
+  const [items, setItems] = useState<Book[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/books')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<Book[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget CounterPage，每次点击增加 5，按钮使用 exposure_plus_1 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 5),
+        child: const Icon(Icons.exposure_plus_1),
+      ),
+    );
+  }
+}"
+"按惯用写法实现：
+创建一个 React + TypeScript 按钮组件 IconButton，接收 label、disabled、size 属性。",react-typescript,"type IconButtonProps = {
+  label: string;
+  disabled?: boolean;
+  size?: 'small' | 'medium' | 'large';
+  onClick?: () => void;
+};
+
+export function IconButton({ label, disabled = false, size = 'medium', onClick }: IconButtonProps) {
+  return <button type=""button"" disabled={disabled} data-size={size} onClick={onClick}>{label}</button>;
+}"
+"请提供可直接使用的实现，并包含必要类型：
+编写一个 Flutter 计数器 StatefulWidget ScorePage，每次点击增加 5，按钮使用 add 图标。",flutter-dart,"import 'package:flutter/material.dart';
+
+class ScorePage extends StatefulWidget {
+  const ScorePage({super.key});
+
+  @override
+  State<ScorePage> createState() => _ScorePageState();
+}
+
+class _ScorePageState extends State<ScorePage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 5),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}"
+"只给出代码，不要多余解释：
+实现一个带加载、成功和错误状态的 React 异步用户列表组件 UserList，数据来自 /api/users。",react-typescript,"import { useEffect, useState } from 'react';
+
+type User = {
+  id: number;
+  name: string;
+  price: number;
+};
+
+export function UserList() {
+  const [items, setItems] = useState<User[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/users')
+      .then(response => {
+        if (!response.ok) throw new Error(`请求失败: ${response.status}`);
+        return response.json() as Promise<User[]>;
+      })
+      .then(setItems)
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  if (error) return <p role=""alert"">{error}</p>;
+  if (items === null) return <p>加载中…</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.name}</li>)}</ul>;
+}"
+编写一个 Flutter 计数器 StatefulWidget ScorePage，每次点击增加 2，按钮使用 plus_one 图标。,flutter-dart,"import 'package:flutter/material.dart';
+
+class ScorePage extends StatefulWidget {
+  const ScorePage({super.key});
+
+  @override
+  State<ScorePage> createState() => _ScorePageState();
+}
+
+class _ScorePageState extends State<ScorePage> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(child: Text('$count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => setState(() => count += 2),
+        child: const Icon(Icons.plus_one),
+      ),
+    );
+  }
+}"
+"请提供可直接使用的实现，并包含必要类型：
+用 Rust 实现函数 dedupe_u32，对 u32 整数 向量去重并保持原有顺序。",rust,"use std::collections::HashSet;
+
+pub fn dedupe_u32(values: Vec<u32>) -> Vec<u32> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|value| seen.insert(*value))
+        .collect()
+}"
