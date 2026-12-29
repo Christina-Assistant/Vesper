@@ -3,19 +3,34 @@ name = "vesper"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.94.1"
-description = "Candle-based inference runtime for Vesper"
+description = "Local code assistant API (OpenAI / Anthropic compatible) with tools, knowledge base and MCP bridge"
 license = "Apache-2.0"
+# Three binaries live in this package; plain `cargo run` starts the API server.
+default-run = "vesper-api"
+
+[features]
+default = []
+# Candle smoke-test runtime (`vesper` binary). Off by default: the API server does not
+# use it, and the Candle stack dominates build time.
+candle = ["dep:candle-core", "dep:candle-nn"]
+
+[[bin]]
+name = "vesper"
+path = "src/main.rs"
+required-features = ["candle"]
 
 [dependencies]
 anyhow = "1"
 axum = "0.8"
 bytes = "1"
-candle-core = "0.11.1"
-candle-nn = "0.11.1"
+candle-core = { version = "0.11.1", optional = true }
+candle-nn = { version = "0.11.1", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "stream"] }
 encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# preserve_order: tool results are serialized in insertion order, matching the training
+# data (training/chat_format.py::server_tool_content). Previously only enabled transitively.
+serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 sqlx = { version = "0.7.4", default-features = false, features = ["mysql", "runtime-tokio-rustls"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
