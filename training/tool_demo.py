@@ -17,6 +17,7 @@ import argparse
 import ast
 import json
 import operator
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -44,11 +45,20 @@ CALC_TOOL_ANTHROPIC = {
 }
 
 
+def api_headers() -> dict:
+    """JSON headers; adds the bearer token when VESPER_API_TOKEN is set."""
+    headers = {"Content-Type": "application/json"}
+    token = os.environ.get("VESPER_API_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
 def post_json(base_url: str, path: str, payload: dict) -> dict:
     request = urllib.request.Request(
         base_url.rstrip("/") + path,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=api_headers(),
         method="POST",
     )
     try:
@@ -60,7 +70,8 @@ def post_json(base_url: str, path: str, payload: dict) -> dict:
 
 
 def get_json(base_url: str, path: str) -> dict:
-    with urllib.request.urlopen(base_url.rstrip("/") + path, timeout=30) as response:
+    request = urllib.request.Request(base_url.rstrip("/") + path, headers=api_headers())
+    with urllib.request.urlopen(request, timeout=30) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
