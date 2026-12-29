@@ -11,13 +11,31 @@
 //! - prompts：`knowledge_answer`（先检索再作答的提示模板）
 //!
 //! 注意：stdout 是协议通道，日志只能写 stderr。
+//!
+//! 传输细节：
+//! - 每个请求在独立的 task 中处理，慢请求（如 `ask_vesper`）不会阻塞 `ping` 等其他请求；
+//!   所有响应经由同一个 channel 交给唯一的 stdout writer，保证每行一条完整消息；
+//! - 支持 `notifications/cancelled`：按 `requestId` 中止仍在处理的请求，且不再发送响应；
+//! - 支持 JSON-RPC 批量数组（批量中的请求不能单独取消）；
+//! - 带 `id` 但没有 `method` 的消息（客户端发来的响应）直接忽略；
+//! - 环境变量：`VESPER_API`（API 地址）、`VESPER_MCP_TIMEOUT_SECS`（HTTP 超时，默认 960 秒，长于编排的 900 秒预算）、
+//!   `VESPER_API_TOKEN`（设置后以 `Authorization: Bearer <token>` 访问 API）。
 
-use std::{env, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    env,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use reqwest::{Method, StatusCode};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
+    sync::mpsc,
+    task::JoinHandle,
+};
 
 const DEFAULT_API: &str = "http://127.0.0.1:8000";
 const SERVER_NAME: &str = "vesper-mcp";
@@ -26,7 +44,106 @@ const SUPPORTED_PROTOCOLS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"]
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
 const DOCUMENT_URI_PREFIX: &str = "vesper://knowledge/documents/";
 const PROMPT_NAME: &str = "knowledge_answer";
-const HTTP_TIMEOUT: Duration = Duration::from_secs(180);
+/// Longer than the default `/v1/orchestrate` budget (`VESPER_ORCHESTRATE_BUDGET_SECS`, 900 s).
+const DEFAULT_HTTP_TIMEOUT_SECS: u64 = 960;
+const BUILTIN_TOOLS: &[&str] = &["search_knowledge", "ask_vesper"];
+
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
+
+fn http_timeout_from_env() -> Duration {
+    let secs = env::var("VESPER_MCP_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+        .unwrap_or(DEFAULT_HTTP_TIMEOUT_SECS);
+    Duration::from_secs(secs)
+}
+
+fn api_token_from_env() -> Option<String> {
+    env::var("VESPER_API_TOKEN")
+        .ok()
+        .map(|token| token.trim().to_owned())
+        .filter(|token| !token.is_empty())
+}
+
+fn error_response(id: Value, code: i64, message: impl Into<String>) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message.into() }
+    })
+}
+
+/// 一条已分类的 JSON-RPC 消息。
+#[derive(Debug)]
+enum Incoming {
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    /// 客户端发来的响应（有 `id` 没有 `method`）等无需处理的消息。
+    Ignored,
+    /// 非法请求，附带要发回的错误响应。
+    Invalid(Value),
+}
+
+fn classify(message: Value) -> Incoming {
+    let Value::Object(object) = message else {
+        return Incoming::Invalid(error_response(
+            Value::Null,
+            INVALID_REQUEST,
+            "Invalid Request: expected a JSON object",
+        ));
+    };
+    let id = object.get("id").cloned();
+    let valid_id = id
+        .clone()
+        .filter(|id| id.is_string() || id.is_number())
+        .unwrap_or(Value::Null);
+    match object.get("method") {
+        Some(Value::String(method)) => match id {
+            None => Incoming::Notification {
+                method: method.clone(),
+                params: object.get("params").cloned().unwrap_or(Value::Null),
+            },
+            Some(id) if id.is_string() || id.is_number() => Incoming::Request {
+                id,
+                method: method.clone(),
+                params: object.get("params").cloned().unwrap_or_else(|| json!({})),
+            },
+            Some(_) => Incoming::Invalid(error_response(
+                Value::Null,
+                INVALID_REQUEST,
+                "Invalid Request: id must be a string or a number",
+            )),
+        },
+        Some(_) => Incoming::Invalid(error_response(
+            valid_id,
+            INVALID_REQUEST,
+            "Invalid Request: method must be a string",
+        )),
+        None if id.is_some() => Incoming::Ignored,
+        None => Incoming::Invalid(error_response(
+            Value::Null,
+            INVALID_REQUEST,
+            "Invalid Request: missing method",
+        )),
+    }
+}
+
+/// 取消表的键：id 的 JSON 文本，所以数字 `1` 与字符串 `"1"` 不会混淆。
+fn request_key(id: &Value) -> String {
+    id.to_string()
+}
 
 #[derive(Debug)]
 struct RpcError {
@@ -43,57 +160,72 @@ impl RpcError {
     }
 
     fn invalid_params(message: impl Into<String>) -> Self {
-        Self::new(-32602, message)
+        Self::new(INVALID_PARAMS, message)
     }
 
     fn internal(message: impl Into<String>) -> Self {
-        Self::new(-32603, message)
+        Self::new(INTERNAL_ERROR, message)
     }
 }
 
 struct McpServer {
     api: String,
     client: reqwest::Client,
+    token: Option<String>,
+    /// 最近一次从 `/v1/tools` 拿到的工具名，用来区分「未知工具」和「工具执行失败」。
+    known_tools: Mutex<HashSet<String>>,
 }
 
 impl McpServer {
     fn new(api: impl Into<String>) -> Self {
+        Self::with_options(api, http_timeout_from_env(), api_token_from_env())
+    }
+
+    fn with_options(api: impl Into<String>, timeout: Duration, token: Option<String>) -> Self {
         Self {
             api: api.into().trim_end_matches('/').to_owned(),
             client: reqwest::Client::builder()
-                .timeout(HTTP_TIMEOUT)
+                .timeout(timeout)
                 .build()
                 .expect("failed to build HTTP client"),
+            token,
+            known_tools: Mutex::new(HashSet::new()),
         }
     }
 
-    /// 处理一条 JSON-RPC 消息；通知（没有 `id`）返回 None。
+    /// 处理一条 JSON-RPC 消息；通知与被忽略的消息返回 None。
+    #[cfg(test)]
     async fn handle(&self, message: Value) -> Option<Value> {
-        let Some(id) = message.get("id").cloned() else {
-            return None; // notifications/initialized、notifications/cancelled 等无需响应
-        };
-        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
-        let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+        self.respond(classify(message)).await
+    }
+
+    async fn respond(&self, incoming: Incoming) -> Option<Value> {
+        match incoming {
+            Incoming::Request { id, method, params } => {
+                Some(self.dispatch(id, &method, &params).await)
+            }
+            Incoming::Invalid(response) => Some(response),
+            Incoming::Notification { .. } | Incoming::Ignored => None,
+        }
+    }
+
+    async fn dispatch(&self, id: Value, method: &str, params: &Value) -> Value {
         let outcome = match method {
-            "initialize" => Ok(self.initialize(&params)),
+            "initialize" => Ok(self.initialize(params)),
             "ping" => Ok(json!({})),
             "tools/list" => self.tools_list().await,
-            "tools/call" => self.tools_call(&params).await,
+            "tools/call" => self.tools_call(params).await,
             "resources/list" => self.resources_list().await,
             "resources/templates/list" => Ok(self.resource_templates()),
-            "resources/read" => self.resources_read(&params).await,
+            "resources/read" => self.resources_read(params).await,
             "prompts/list" => Ok(self.prompts_list()),
-            "prompts/get" => self.prompts_get(&params),
-            other => Err(RpcError::new(-32601, format!("Method not found: {other}"))),
+            "prompts/get" => self.prompts_get(params),
+            other => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {other}"))),
         };
-        Some(match outcome {
+        match outcome {
             Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-            Err(error) => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": error.code, "message": error.message }
-            }),
-        })
+            Err(error) => error_response(id, error.code, error.message),
+        }
     }
 
     fn initialize(&self, params: &Value) -> Value {
@@ -126,6 +258,9 @@ impl McpServer {
     ) -> std::result::Result<Value, (StatusCode, String)> {
         let url = format!("{}{}", self.api, path);
         let mut request = self.client.request(method, &url);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -187,34 +322,64 @@ impl McpServer {
                 }
             }),
         ];
-        match self.api(Method::GET, "/v1/tools", None).await {
-            Ok(value) => {
-                if let Some(list) = value["tools"].as_array() {
-                    for tool in list {
-                        let function = &tool["function"];
-                        let (Some(name), Some(description), Some(parameters)) = (
-                            function["name"].as_str(),
-                            function["description"].as_str(),
-                            function["parameters"].as_object(),
-                        ) else {
-                            continue;
-                        };
-                        if name.is_empty() || tools.iter().any(|item| item["name"] == name) {
-                            continue;
-                        }
-                        tools.push(json!({
-                            "name": name,
-                            "description": description,
-                            "inputSchema": parameters
-                        }));
-                    }
-                }
-            }
-            Err((_, message)) => {
+        match self.fetch_proxied_tools().await {
+            Ok(proxied) => tools.extend(proxied),
+            Err(message) => {
                 eprintln!("[{SERVER_NAME}] could not list Vesper tools: {message}");
             }
         }
         Ok(json!({ "tools": tools }))
+    }
+
+    /// 拉取 Vesper `/v1/tools`，转换成 MCP 工具描述，并刷新已知工具名缓存。
+    async fn fetch_proxied_tools(&self) -> std::result::Result<Vec<Value>, String> {
+        let value = self
+            .api(Method::GET, "/v1/tools", None)
+            .await
+            .map_err(|(_, message)| message)?;
+        let mut tools: Vec<Value> = Vec::new();
+        let mut names: HashSet<String> = HashSet::new();
+        if let Some(list) = value["tools"].as_array() {
+            for tool in list {
+                let function = &tool["function"];
+                let (Some(name), Some(description), Some(parameters)) = (
+                    function["name"].as_str(),
+                    function["description"].as_str(),
+                    function["parameters"].as_object(),
+                ) else {
+                    continue;
+                };
+                if name.is_empty() || BUILTIN_TOOLS.contains(&name) || names.contains(name) {
+                    continue;
+                }
+                names.insert(name.to_owned());
+                tools.push(json!({
+                    "name": name,
+                    "description": description,
+                    "inputSchema": parameters
+                }));
+            }
+        }
+        *self.known_tools.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = names;
+        Ok(tools)
+    }
+
+    fn knows_tool(&self, name: &str) -> bool {
+        self.known_tools
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(name)
+    }
+
+    /// `Some(false)` 表示 Vesper 明确没有这个工具；API 不可达时返回 `None`（交给调用本身报错）。
+    async fn proxied_tool_exists(&self, name: &str) -> Option<bool> {
+        if self.knows_tool(name) {
+            return Some(true);
+        }
+        match self.fetch_proxied_tools().await {
+            Ok(_) => Some(self.knows_tool(name)),
+            Err(_) => None,
+        }
     }
 
     async fn tools_call(&self, params: &Value) -> std::result::Result<Value, RpcError> {
@@ -231,18 +396,20 @@ impl McpServer {
         let outcome = match name {
             "search_knowledge" => self.tool_search_knowledge(&arguments).await,
             "ask_vesper" => self.tool_ask_vesper(&arguments).await,
-            other => match self
-                .api(
+            other => {
+                // MCP 规定未知工具是协议错误（-32602），而工具执行失败用 `isError: true`。
+                if self.proxied_tool_exists(other).await == Some(false) {
+                    return Err(RpcError::invalid_params(format!("Unknown tool: {other}")));
+                }
+                self.api(
                     Method::POST,
                     "/v1/tools/call",
                     Some(json!({ "name": other, "arguments": arguments })),
                 )
                 .await
-            {
-                Ok(value) => Ok(pretty(&value["result"])),
-                Err((status, message)) if status == StatusCode::BAD_REQUEST => Err(message),
-                Err((_, message)) => Err(message),
-            },
+                .map(|value| pretty(&value["result"]))
+                .map_err(|(_, message)| message)
+            }
         };
         Ok(match outcome {
             Ok(text) => json!({
@@ -483,36 +650,203 @@ fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
+type InFlight = Arc<Mutex<HashMap<String, (u64, JoinHandle<()>)>>>;
+
+/// 一条 stdio 连接：读循环把每个请求派发到独立 task，响应统一经 `out` 写出。
+struct Session {
+    server: Arc<McpServer>,
+    out: mpsc::UnboundedSender<Value>,
+    in_flight: InFlight,
+    next_seq: u64,
+}
+
+impl Session {
+    fn new(server: Arc<McpServer>, out: mpsc::UnboundedSender<Value>) -> Self {
+        Self {
+            server,
+            out,
+            in_flight: Arc::default(),
+            next_seq: 0,
+        }
+    }
+
+    fn send(&self, message: Value) {
+        // writer 已退出（stdout 关闭）时没有地方可写，丢弃即可。
+        let _ = self.out.send(message);
+    }
+
+    /// 处理 stdin 上的一行（已去掉首尾空白、非空）。
+    fn accept(&mut self, line: &str) {
+        let message = match serde_json::from_str::<Value>(line) {
+            Ok(message) => message,
+            Err(error) => {
+                self.send(error_response(
+                    Value::Null,
+                    PARSE_ERROR,
+                    format!("Parse error: {error}"),
+                ));
+                return;
+            }
+        };
+        match message {
+            Value::Array(items) => self.accept_batch(items),
+            message => match classify(message) {
+                Incoming::Request { id, method, params } => {
+                    let key = request_key(&id);
+                    self.spawn_tracked(key, Incoming::Request { id, method, params });
+                }
+                Incoming::Notification { method, params } => self.notify(&method, &params),
+                Incoming::Ignored => {}
+                Incoming::Invalid(response) => self.send(response),
+            },
+        }
+    }
+
+    fn accept_batch(&mut self, items: Vec<Value>) {
+        if items.is_empty() {
+            self.send(error_response(
+                Value::Null,
+                INVALID_REQUEST,
+                "Invalid Request: empty batch",
+            ));
+            return;
+        }
+        let mut work = Vec::new();
+        for item in items {
+            match classify(item) {
+                Incoming::Notification { method, params } => self.notify(&method, &params),
+                Incoming::Ignored => {}
+                other => work.push(other),
+            }
+        }
+        if work.is_empty() {
+            return; // 全是通知 / 响应：按 JSON-RPC 规定不回任何内容
+        }
+        let server = Arc::clone(&self.server);
+        // 键不是任何 id 的 JSON 文本（字符串 id 序列化后带引号），不会被 cancelled 误中。
+        let key = format!("batch#{}", self.next_seq + 1);
+        self.spawn_task(key, async move {
+            let mut set = tokio::task::JoinSet::new();
+            for (index, incoming) in work.into_iter().enumerate() {
+                let server = Arc::clone(&server);
+                set.spawn(async move { (index, server.respond(incoming).await) });
+            }
+            let mut responses = Vec::new();
+            while let Some(joined) = set.join_next().await {
+                if let Ok((index, Some(response))) = joined {
+                    responses.push((index, response));
+                }
+            }
+            responses.sort_by_key(|(index, _)| *index);
+            if responses.is_empty() {
+                None
+            } else {
+                Some(Value::Array(
+                    responses.into_iter().map(|(_, response)| response).collect(),
+                ))
+            }
+        });
+    }
+
+    fn spawn_tracked(&mut self, key: String, incoming: Incoming) {
+        let server = Arc::clone(&self.server);
+        self.spawn_task(key, async move { server.respond(incoming).await });
+    }
+
+    /// 启动 task 并登记到取消表。task 完成后先移除自己那一项（id 被复用时不误删新请求），
+    /// 再发送响应，所以收到响应时该请求已不在取消表里。
+    fn spawn_task(
+        &mut self,
+        key: String,
+        work: impl std::future::Future<Output = Option<Value>> + Send + 'static,
+    ) {
+        self.next_seq += 1;
+        let seq = self.next_seq;
+        let in_flight = Arc::clone(&self.in_flight);
+        let out = self.out.clone();
+        let task_key = key.clone();
+        // 先拿锁再 spawn：task 结束时的移除一定发生在登记之后。
+        let mut table = lock(&self.in_flight);
+        let handle = tokio::spawn(async move {
+            let response = work.await;
+            {
+                let mut table = lock(&in_flight);
+                if table.get(&task_key).map_or(false, |(entry_seq, _)| *entry_seq == seq) {
+                    table.remove(&task_key);
+                }
+            }
+            if let Some(response) = response {
+                let _ = out.send(response);
+            }
+        });
+        table.insert(key, (seq, handle));
+    }
+
+    fn notify(&self, method: &str, params: &Value) {
+        if method != "notifications/cancelled" {
+            return; // notifications/initialized 等无需处理
+        }
+        let Some(request_id) = params.get("requestId") else {
+            return;
+        };
+        let removed = lock(&self.in_flight).remove(&request_key(request_id));
+        if let Some((_, handle)) = removed {
+            handle.abort();
+            let reason = params.get("reason").and_then(Value::as_str).unwrap_or("");
+            eprintln!("[{SERVER_NAME}] cancelled request {request_id} {reason}");
+        }
+    }
+
+    #[cfg(test)]
+    fn in_flight_len(&self) -> usize {
+        lock(&self.in_flight).len()
+    }
+
+    /// stdin 关闭：中止所有未完成的请求，让 writer 在 channel 关闭后退出。
+    fn shutdown(self) {
+        for (_, (_, handle)) in lock(&self.in_flight).drain() {
+            handle.abort();
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+async fn write_loop(
+    mut messages: mpsc::UnboundedReceiver<Value>,
+    mut writer: impl AsyncWrite + Unpin,
+) -> Result<()> {
+    while let Some(message) = messages.recv().await {
+        let mut payload = serde_json::to_string(&message)?;
+        payload.push('\n');
+        writer.write_all(payload.as_bytes()).await?;
+        writer.flush().await?;
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let api = env::var("VESPER_API").unwrap_or_else(|_| DEFAULT_API.to_owned());
     eprintln!("[{SERVER_NAME}] proxying Vesper API at {api}");
-    let server = McpServer::new(api);
+    let server = Arc::new(McpServer::new(api));
 
-    let stdin = tokio::io::stdin();
-    let mut lines = BufReader::new(stdin).lines();
-    let mut stdout = tokio::io::stdout();
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let writer = tokio::spawn(write_loop(receiver, tokio::io::stdout()));
+    let mut session = Session::new(server, sender);
+
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await.context("failed to read stdin")? {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let response = match serde_json::from_str::<Value>(trimmed) {
-            Ok(message) => server.handle(message).await,
-            Err(error) => Some(json!({
-                "jsonrpc": "2.0",
-                "id": null,
-                "error": { "code": -32700, "message": format!("Parse error: {error}") }
-            })),
-        };
-        if let Some(response) = response {
-            let mut payload = serde_json::to_string(&response)?;
-            payload.push('\n');
-            stdout.write_all(payload.as_bytes()).await?;
-            stdout.flush().await?;
-        }
+        session.accept(trimmed);
     }
-    Ok(())
+    session.shutdown();
+    writer.await.context("stdout writer task failed")?
 }
 
 #[cfg(test)]
@@ -525,6 +859,16 @@ mod tests {
             .route(
                 "/v1/tools",
                 get(|| async {
+                    let simple = |name: &str| {
+                        json!({
+                            "type": "function",
+                            "function": {
+                                "name": name,
+                                "description": format!("{name} tool"),
+                                "parameters": { "type": "object", "properties": {} }
+                            }
+                        })
+                    };
                     Json(json!({
                         "tools": [{
                             "type": "function",
@@ -537,23 +881,33 @@ mod tests {
                                     "required": ["expr"]
                                 }
                             }
-                        }]
+                        }, simple("broken"), simple("slow")]
                     }))
                 }),
             )
             .route(
                 "/v1/tools/call",
                 post(|Json(body): Json<Value>| async move {
-                    if body["name"] == "calc" {
-                        (
+                    match body["name"].as_str().unwrap_or("") {
+                        "calc" => (
                             axum::http::StatusCode::OK,
                             Json(json!({ "name": "calc", "result": { "value": 42.0 } })),
-                        )
-                    } else {
-                        (
+                        ),
+                        "broken" => (
+                            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({ "error": { "message": "tool exploded" } })),
+                        ),
+                        "slow" => {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                            (
+                                axum::http::StatusCode::OK,
+                                Json(json!({ "name": "slow", "result": "late" })),
+                            )
+                        }
+                        other => (
                             axum::http::StatusCode::BAD_REQUEST,
-                            Json(json!({ "error": { "message": "unknown tool: nope" } })),
-                        )
+                            Json(json!({ "error": { "message": format!("unknown tool: {other}") } })),
+                        ),
                     }
                 }),
             )
@@ -685,7 +1039,7 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(names, vec!["search_knowledge", "ask_vesper", "calc"]);
+        assert_eq!(names, vec!["search_knowledge", "ask_vesper", "calc", "broken", "slow"]);
         let calc = &response["result"]["tools"][2];
         assert_eq!(calc["description"], "计算算式");
         assert_eq!(calc["inputSchema"]["required"][0], "expr");
@@ -736,16 +1090,200 @@ mod tests {
             .unwrap()
             .contains("42.0"));
 
+        // 工具存在但执行失败：工具结果里的 isError。
         let response = call(
             &server,
-            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nope","arguments":{}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"broken","arguments":{}}}),
         )
         .await;
         assert_eq!(response["result"]["isError"], true);
         assert!(response["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("unknown tool: nope"));
+            .contains("tool exploded"));
+
+        // 未知工具：协议错误 -32602。
+        let response = call(
+            &server,
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope","arguments":{}}}),
+        )
+        .await;
+        assert_eq!(response["error"]["code"], INVALID_PARAMS);
+        assert!(response["error"]["message"].as_str().unwrap().contains("nope"));
+        assert!(response.get("result").is_none());
+    }
+
+    #[tokio::test]
+    async fn tools_call_falls_through_when_tool_list_is_unreachable() {
+        let server = McpServer::with_options("http://127.0.0.1:1", Duration::from_secs(5), None);
+        let response = call(
+            &server,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"calc","arguments":{}}}),
+        )
+        .await;
+        // 无法确认工具是否存在时不报 -32602，而是返回调用失败。
+        assert_eq!(response["result"]["isError"], true);
+    }
+
+    #[test]
+    fn messages_are_classified_per_json_rpc() {
+        assert!(matches!(
+            classify(json!({"jsonrpc":"2.0","id":1,"method":"ping"})),
+            Incoming::Request { .. }
+        ));
+        assert!(matches!(
+            classify(json!({"jsonrpc":"2.0","method":"notifications/initialized"})),
+            Incoming::Notification { .. }
+        ));
+        // 客户端发来的响应：忽略。
+        assert!(matches!(
+            classify(json!({"jsonrpc":"2.0","id":1,"result":{}})),
+            Incoming::Ignored
+        ));
+        for invalid in [
+            json!(42),
+            json!({"jsonrpc":"2.0"}),
+            json!({"jsonrpc":"2.0","id":null,"method":"ping"}),
+            json!({"jsonrpc":"2.0","id":{"x":1},"method":"ping"}),
+            json!({"jsonrpc":"2.0","id":7,"method":5}),
+        ] {
+            let Incoming::Invalid(response) = classify(invalid.clone()) else {
+                panic!("{invalid} must be invalid");
+            };
+            assert_eq!(response["error"]["code"], INVALID_REQUEST, "{invalid}");
+        }
+        let Incoming::Invalid(response) = classify(json!({"jsonrpc":"2.0","id":7,"method":5})) else {
+            unreachable!()
+        };
+        assert_eq!(response["id"], 7);
+        assert_eq!(request_key(&json!(1)), "1");
+        assert_ne!(request_key(&json!(1)), request_key(&json!("1")));
+    }
+
+    async fn next_message(receiver: &mut mpsc::UnboundedReceiver<Value>) -> Value {
+        tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+            .await
+            .expect("timed out waiting for a response")
+            .expect("writer channel closed")
+    }
+
+    #[tokio::test]
+    async fn session_runs_requests_concurrently_and_honors_cancellation() {
+        let api = start_mock_api().await;
+        let server = Arc::new(McpServer::with_options(api, Duration::from_secs(60), None));
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let mut session = Session::new(server, sender);
+
+        session.accept(r#"{"jsonrpc":"2.0","id":"slow-1","method":"tools/call","params":{"name":"slow","arguments":{}}}"#);
+        session.accept(r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#);
+        // 慢请求还在跑，ping 先得到响应。
+        let pong = next_message(&mut receiver).await;
+        assert_eq!(pong["id"], 2);
+        assert_eq!(session.in_flight_len(), 1);
+
+        session.accept(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"slow-1","reason":"test"}}"#);
+        assert_eq!(session.in_flight_len(), 0);
+
+        // 同步产生的错误响应按顺序写出。
+        session.accept("{not json");
+        session.accept(r#"{"jsonrpc":"2.0","id":5,"result":{}}"#);
+        session.accept("[]");
+        session.accept("42");
+        let parse_error = next_message(&mut receiver).await;
+        assert_eq!(parse_error["error"]["code"], PARSE_ERROR);
+        assert!(parse_error["id"].is_null());
+        let empty_batch = next_message(&mut receiver).await;
+        assert_eq!(empty_batch["error"]["code"], INVALID_REQUEST);
+        assert!(empty_batch["id"].is_null());
+        let not_object = next_message(&mut receiver).await;
+        assert_eq!(not_object["error"]["code"], INVALID_REQUEST);
+
+        // 批量：通知不产生响应，其余按原顺序放进一个数组。
+        session.accept(r#"[{"jsonrpc":"2.0","id":3,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":4,"method":"bogus"}]"#);
+        let batch = next_message(&mut receiver).await;
+        let batch = batch.as_array().expect("batch response must be an array");
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0]["id"], 3);
+        assert_eq!(batch[1]["id"], 4);
+        assert_eq!(batch[1]["error"]["code"], METHOD_NOT_FOUND);
+
+        // 只有通知的批量不回任何内容；之后的请求照常响应，被取消的慢请求始终没有响应。
+        session.accept(r#"[{"jsonrpc":"2.0","method":"notifications/initialized"}]"#);
+        session.accept(r#"{"jsonrpc":"2.0","id":6,"method":"ping"}"#);
+        assert_eq!(next_message(&mut receiver).await["id"], 6);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(receiver.try_recv().is_err());
+
+        session.shutdown();
+    }
+
+    #[tokio::test]
+    async fn write_loop_emits_one_line_per_message() {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        sender.send(json!({"id":1})).unwrap();
+        sender.send(json!([{"id":2},{"id":3}])).unwrap();
+        drop(sender);
+        let mut buffer: Vec<u8> = Vec::new();
+        write_loop(receiver, &mut buffer).await.unwrap();
+        let text = String::from_utf8(buffer).unwrap();
+        assert_eq!(text, "{\"id\":1}\n[{\"id\":2},{\"id\":3}]\n");
+    }
+
+    #[tokio::test]
+    async fn api_token_is_sent_as_bearer_auth() {
+        let app = Router::new().route(
+            "/v1/tools",
+            get(|headers: axum::http::HeaderMap| async move {
+                let authorized = headers
+                    .get("authorization")
+                    .and_then(|value| value.to_str().ok())
+                    == Some("Bearer s3cret");
+                if !authorized {
+                    return (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        Json(json!({ "error": { "message": "missing token" } })),
+                    );
+                }
+                (
+                    axum::http::StatusCode::OK,
+                    Json(json!({
+                        "tools": [{
+                            "type": "function",
+                            "function": {
+                                "name": "secret_tool",
+                                "description": "only with a token",
+                                "parameters": { "type": "object" }
+                            }
+                        }]
+                    })),
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let api = format!("http://{address}");
+
+        let tool_names = |response: Value| -> Vec<String> {
+            response["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
+
+        let with_token =
+            McpServer::with_options(api.clone(), Duration::from_secs(5), Some("s3cret".to_owned()));
+        let names = tool_names(call(&with_token, request.clone()).await);
+        assert_eq!(names, vec!["search_knowledge", "ask_vesper", "secret_tool"]);
+
+        let without_token = McpServer::with_options(api, Duration::from_secs(5), None);
+        let names = tool_names(call(&without_token, request).await);
+        assert_eq!(names, vec!["search_knowledge", "ask_vesper"]);
     }
 
     #[tokio::test]
