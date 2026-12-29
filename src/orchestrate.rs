@@ -8,16 +8,25 @@
 //!
 //! 真正的模型调用通过注入的 `AgentFn` 完成（生产环境走 Anthropic SDK，测试里用假实现），
 //! 所以编排逻辑可以完全离线单测。
+//!
+//! 容错：
+//! - 每次子 agent 调用都有超时（`VESPER_AGENT_TIMEOUT_SECS`，默认 300 秒），整次编排共享一个
+//!   总预算（`VESPER_ORCHESTRATE_BUDGET_SECS`，默认 900 秒）；
+//! - 单个子 agent 失败 / 超时不会让整次编排失败：它的 `error` 字段会写明原因，其余结果照常综合；
+//!   只有全部子 agent 都失败（或 pipeline 第一阶段就失败）才返回错误；
+//! - 综合者（moderator / judge / supervisor）失败时退回到拼接各子 agent 的输出，并在 `warnings` 里说明；
+//! - 因 `max_tokens` 截断的输出会标记 `truncated`，并提示给综合者 / 下一阶段。
 
 use std::{
     pin::Pin,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::time::Instant;
 
 pub type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
 pub type AgentFn =
@@ -28,6 +37,18 @@ pub const MAX_AGENTS: usize = 6;
 const MAX_TEXT_BYTES: usize = 16_000;
 const MAX_MODEL_BYTES: usize = 200;
 const MAX_NAME_BYTES: usize = 100;
+
+/// 单次子 agent 调用的默认超时（秒）。
+pub const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 300;
+/// 整次编排的默认总预算（秒）。
+pub const DEFAULT_ORCHESTRATE_BUDGET_SECS: u64 = 900;
+const MAX_LIMIT_SECS: u64 = 7 * 24 * 60 * 60;
+/// 综合提示词中各子 agent 输出部分的总字符预算（不含原始任务）。
+const MAX_SYNTHESIS_OUTPUT_CHARS: usize = 48_000;
+/// 预算再紧，每个成功的子 agent 也至少保留这么多字符。
+const MIN_SYNTHESIS_SHARE_CHARS: usize = 1_000;
+const MAX_ERROR_CHARS: usize = 1_000;
+const TRUNCATED_STOP_REASON: &str = "max_tokens";
 
 #[derive(Clone, Debug)]
 pub struct SubAgentCall {
@@ -66,6 +87,7 @@ pub struct AgentSpec {
     #[serde(default)]
     pub system: Option<String>,
     /// 支持 `{task}` / `{previous}` 占位符；省略时按策略自动拼接。
+    /// pipeline 中模板没有 `{previous}` 时，上一阶段的输出会追加在末尾。
     #[serde(default)]
     pub prompt: Option<String>,
 }
@@ -74,8 +96,42 @@ pub struct AgentSpec {
 pub struct AgentOutput {
     pub name: String,
     pub model: String,
+    /// 失败时为空字符串。
     pub output: String,
     pub stop_reason: Option<String>,
+    /// 输出因 `max_tokens` 被截断，结尾可能不完整。
+    pub truncated: bool,
+    /// 调用失败 / 超时的原因；成功时为 `null`。
+    pub error: Option<String>,
+}
+
+impl AgentOutput {
+    fn from_reply(name: String, reply: SubAgentReply) -> Self {
+        let truncated = is_truncated(reply.stop_reason.as_deref());
+        Self {
+            name,
+            model: reply.model,
+            output: reply.text,
+            stop_reason: reply.stop_reason,
+            truncated,
+            error: None,
+        }
+    }
+
+    fn failed(name: String, model: Option<String>, error: &anyhow::Error) -> Self {
+        Self {
+            name,
+            model: model.unwrap_or_default(),
+            output: String::new(),
+            stop_reason: None,
+            truncated: false,
+            error: Some(truncate_chars(&format!("{error:#}"), MAX_ERROR_CHARS)),
+        }
+    }
+
+    fn succeeded(&self) -> bool {
+        self.error.is_none()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -85,6 +141,47 @@ pub struct OrchestrateResponse {
     pub task: String,
     pub final_answer: String,
     pub agents: Vec<AgentOutput>,
+    /// 降级处理的说明（如综合者失败后退回拼接输出）；为空时不序列化。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+/// 编排的时间限制。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrchestrateLimits {
+    /// 单次子 agent 调用的超时。
+    pub per_call: Duration,
+    /// 整次编排（所有调用合计）的总预算。
+    pub total: Duration,
+}
+
+impl Default for OrchestrateLimits {
+    fn default() -> Self {
+        Self {
+            per_call: Duration::from_secs(DEFAULT_AGENT_TIMEOUT_SECS),
+            total: Duration::from_secs(DEFAULT_ORCHESTRATE_BUDGET_SECS),
+        }
+    }
+}
+
+impl OrchestrateLimits {
+    /// 读取 `VESPER_AGENT_TIMEOUT_SECS` / `VESPER_ORCHESTRATE_BUDGET_SECS`；缺失或非法时用默认值。
+    pub fn from_env() -> Self {
+        Self {
+            per_call: env_secs("VESPER_AGENT_TIMEOUT_SECS", DEFAULT_AGENT_TIMEOUT_SECS),
+            total: env_secs("VESPER_ORCHESTRATE_BUDGET_SECS", DEFAULT_ORCHESTRATE_BUDGET_SECS),
+        }
+    }
+}
+
+fn env_secs(name: &str, default: u64) -> Duration {
+    let secs = std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+        .unwrap_or(default)
+        .min(MAX_LIMIT_SECS);
+    Duration::from_secs(secs)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,9 +331,52 @@ fn default_system(strategy: Strategy, name: &str) -> String {
 const PARALLEL_MODERATOR_SYSTEM: &str = "你是总协调者（moderator）。下面是多位子 agent 针对同一任务给出的独立回答。请综合它们：纠正错误、去除重复、补全遗漏，输出一份准确、完整、简洁的最终答案。不要提及内部角色名或“子 agent”，直接回答用户任务。使用与用户任务相同的语言。";
 const DEBATE_MODERATOR_SYSTEM: &str = "你是公正的裁判（judge）。下面是持不同立场的子 agent 对同一问题的论证。请找出关键分歧，批判性评估各方理由，取舍后给出有依据的最终结论，直接回答用户任务，不要提及内部角色名。使用与用户任务相同的语言。";
 const SUPERVISOR_MODERATOR_SYSTEM: &str = "你是总指挥（supervisor）。下面是成员按计划完成的子任务结果。请整合为一份完整、准确的最终答案：补全衔接、纠正不一致之处，直接回答原始任务，不要提及内部角色名。使用与用户任务相同的语言。";
+const TRUNCATED_PREVIOUS_NOTE: &str =
+    "（注意：上一阶段的输出因长度上限被截断，结尾可能不完整，请酌情补全。）";
 
+fn is_truncated(stop_reason: Option<&str>) -> bool {
+    stop_reason == Some(TRUNCATED_STOP_REASON)
+}
+
+fn char_len(text: &str) -> usize {
+    text.chars().count()
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+/// 只截取开头 `max_chars` 个字符；返回截取结果与是否发生了截取。
+fn clip_chars(text: &str, max_chars: usize) -> (&str, bool) {
+    match text.char_indices().nth(max_chars) {
+        Some((end, _)) => (&text[..end], true),
+        None => (text, false),
+    }
+}
+
+/// 单遍替换 `{task}` / `{previous}`：替换进来的文本里即使含有占位符也不会被再次替换。
 fn render_prompt(template: &str, task: &str, previous: &str) -> String {
-    template.replace("{task}", task).replace("{previous}", previous)
+    let mut rendered = String::with_capacity(template.len() + task.len() + previous.len());
+    let mut rest = template;
+    while let Some(position) = rest.find('{') {
+        rendered.push_str(&rest[..position]);
+        let tail = &rest[position..];
+        if let Some(after) = tail.strip_prefix("{task}") {
+            rendered.push_str(task);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("{previous}") {
+            rendered.push_str(previous);
+            rest = after;
+        } else {
+            rendered.push('{');
+            rest = &tail[1..];
+        }
+    }
+    rendered.push_str(rest);
+    rendered
 }
 
 fn resolve_agent_name(agent: &AgentSpec, index: usize) -> String {
@@ -265,7 +405,15 @@ fn build_call(
         .map(str::to_owned)
         .or_else(|| Some(default_system(strategy, &name)));
     let prompt = match agent.prompt.as_deref() {
-        Some(template) if !template.trim().is_empty() => render_prompt(template, task, previous),
+        Some(template) if !template.trim().is_empty() => {
+            let mut prompt = render_prompt(template, task, previous);
+            // 自定义模板忘了写 `{previous}` 时，pipeline 的上一阶段输出不能悄悄丢掉。
+            if !previous.is_empty() && !template.contains("{previous}") {
+                prompt.push_str("\n\n上一阶段的输出：\n");
+                prompt.push_str(previous);
+            }
+            prompt
+        }
         _ => match strategy {
             Strategy::Pipeline if !previous.is_empty() => format!(
                 "原始任务：\n{task}\n\n上一阶段的输出：\n{previous}\n\n请基于上一阶段的输出完成你这一环节，直接输出最终结果。"
@@ -281,59 +429,186 @@ fn build_call(
     }
 }
 
-async fn run_parallel(caller: &Arc<AgentFn>, calls: Vec<SubAgentCall>) -> Result<Vec<AgentOutput>> {
-    let total = calls.len();
+/// 带超时与总预算地调用子 agent。
+#[derive(Clone)]
+struct Runner {
+    caller: Arc<AgentFn>,
+    per_call: Duration,
+    deadline: Instant,
+}
+
+impl Runner {
+    fn new(caller: Arc<AgentFn>, limits: OrchestrateLimits) -> Self {
+        let total = limits.total.min(Duration::from_secs(MAX_LIMIT_SECS));
+        Self {
+            caller,
+            per_call: limits.per_call,
+            deadline: Instant::now() + total,
+        }
+    }
+
+    async fn call(&self, call: SubAgentCall) -> Result<SubAgentReply> {
+        let name = call.name.clone();
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(anyhow!(
+                "sub-agent '{name}' was not run: the orchestration time budget is exhausted"
+            ));
+        }
+        let limit = self.per_call.min(remaining);
+        match tokio::time::timeout(limit, (self.caller)(call)).await {
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(error)) => Err(error.context(format!("sub-agent '{name}' failed"))),
+            Err(_) => Err(anyhow!(
+                "sub-agent '{name}' timed out after {:.1}s",
+                limit.as_secs_f64()
+            )),
+        }
+    }
+}
+
+/// 并行调用；单个调用失败只体现在对应条目的 `error` 上，不影响其他调用。
+async fn run_parallel(runner: &Runner, calls: Vec<SubAgentCall>) -> Vec<AgentOutput> {
+    let meta: Vec<(String, Option<String>)> = calls
+        .iter()
+        .map(|call| (call.name.clone(), call.model.clone()))
+        .collect();
     let mut set = tokio::task::JoinSet::new();
     for (index, call) in calls.into_iter().enumerate() {
-        let caller = Arc::clone(caller);
-        set.spawn(async move {
-            let name = call.name.clone();
-            let result = caller(call).await;
-            (index, name, result)
-        });
+        let runner = runner.clone();
+        set.spawn(async move { (index, runner.call(call).await) });
     }
-    let mut slots: Vec<Option<AgentOutput>> = (0..total).map(|_| None).collect();
+    let mut slots: Vec<Option<AgentOutput>> = (0..meta.len()).map(|_| None).collect();
     while let Some(joined) = set.join_next().await {
-        let (index, name, result) = joined.map_err(|error| anyhow!("sub-agent task failed: {error}"))?;
-        let reply = result.with_context(|| format!("sub-agent '{name}' failed"))?;
-        slots[index] = Some(AgentOutput {
-            name,
-            model: reply.model,
-            output: reply.text,
-            stop_reason: reply.stop_reason,
+        // JoinError（panic）拿不到下标，留空后统一补成失败条目。
+        let Ok((index, result)) = joined else {
+            continue;
+        };
+        let (name, model) = meta[index].clone();
+        slots[index] = Some(match result {
+            Ok(reply) => AgentOutput::from_reply(name, reply),
+            Err(error) => AgentOutput::failed(name, model, &error),
         });
     }
-    Ok(slots.into_iter().flatten().collect())
+    slots
+        .into_iter()
+        .zip(meta)
+        .map(|(slot, (name, model))| {
+            slot.unwrap_or_else(|| {
+                AgentOutput::failed(
+                    name.clone(),
+                    model,
+                    &anyhow!("sub-agent '{name}' task panicked or was cancelled"),
+                )
+            })
+        })
+        .collect()
+}
+
+/// 所有子 agent 都失败时返回汇总错误。
+fn ensure_any_succeeded(outputs: &[AgentOutput]) -> Result<()> {
+    if outputs.iter().any(AgentOutput::succeeded) {
+        return Ok(());
+    }
+    let errors = outputs
+        .iter()
+        .map(|output| {
+            output
+                .error
+                .clone()
+                .unwrap_or_else(|| format!("sub-agent '{}' failed", output.name))
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Err(anyhow!("all sub-agents failed: {errors}"))
+}
+
+/// 综合提示词：失败的子 agent 只列出失败原因；截断的输出带提示；总长度受 `MAX_SYNTHESIS_OUTPUT_CHARS` 约束。
+fn build_synthesis_prompt(task: &str, outputs: &[AgentOutput]) -> String {
+    let mut prompt = format!("原始任务：\n{task}\n\n各位子 agent 的输出：\n");
+    let succeeded = outputs.iter().filter(|output| output.succeeded()).count().max(1);
+    let share = (MAX_SYNTHESIS_OUTPUT_CHARS / succeeded).max(MIN_SYNTHESIS_SHARE_CHARS);
+    for (index, output) in outputs.iter().enumerate() {
+        if let Some(error) = &output.error {
+            prompt.push_str(&format!(
+                "\n### [{index}] {}（调用失败，没有输出：{}）\n",
+                output.name,
+                truncate_chars(error, 300)
+            ));
+            continue;
+        }
+        let (body, clipped) = clip_chars(&output.output, share);
+        prompt.push_str(&format!(
+            "\n### [{index}] {} (model: {})\n",
+            output.name, output.model
+        ));
+        let mut notes = Vec::new();
+        if output.truncated {
+            notes.push("该输出达到长度上限被截断，结尾可能不完整");
+        }
+        if clipped {
+            notes.push("为控制长度，这里只保留了开头部分");
+        }
+        if !notes.is_empty() {
+            prompt.push_str(&format!("（注意：{}）\n", notes.join("；")));
+        }
+        prompt.push_str(body);
+        if clipped {
+            prompt.push_str("\n…（已截断）");
+        }
+        prompt.push('\n');
+    }
+    prompt
 }
 
 async fn synthesize(
-    caller: &Arc<AgentFn>,
+    runner: &Runner,
     name: &str,
     system: &str,
     task: &str,
     outputs: &[AgentOutput],
 ) -> Result<AgentOutput> {
-    let mut prompt = format!("原始任务：\n{task}\n\n各位子 agent 的输出：\n");
-    for (index, output) in outputs.iter().enumerate() {
-        prompt.push_str(&format!(
-            "\n### [{index}] {} (model: {})\n{}\n",
-            output.name, output.model, output.output
-        ));
+    let reply = runner
+        .call(SubAgentCall {
+            name: name.to_owned(),
+            model: None,
+            system: Some(system.to_owned()),
+            prompt: build_synthesis_prompt(task, outputs),
+        })
+        .await?;
+    Ok(AgentOutput::from_reply(name.to_owned(), reply))
+}
+
+/// 综合各子 agent 的输出；综合者失败时退回拼接输出并记录 warning。
+async fn finish(
+    runner: &Runner,
+    synthesize_output: bool,
+    name: &str,
+    system: &str,
+    task: &str,
+    outputs: &[AgentOutput],
+    warnings: &mut Vec<String>,
+) -> String {
+    if !synthesize_output {
+        return join_outputs(outputs);
     }
-    let reply = caller(SubAgentCall {
-        name: name.to_owned(),
-        model: None,
-        system: Some(system.to_owned()),
-        prompt,
-    })
-    .await
-    .with_context(|| format!("{name} call failed"))?;
-    Ok(AgentOutput {
-        name: name.to_owned(),
-        model: reply.model,
-        output: reply.text,
-        stop_reason: reply.stop_reason,
-    })
+    match synthesize(runner, name, system, task, outputs).await {
+        Ok(output) => {
+            if output.truncated {
+                warnings.push(format!(
+                    "{name} output was truncated by max_tokens and may be incomplete"
+                ));
+            }
+            output.output
+        }
+        Err(error) => {
+            warnings.push(format!(
+                "{name} failed, returning the joined sub-agent outputs instead: {}",
+                truncate_chars(&format!("{error:#}"), MAX_ERROR_CHARS)
+            ));
+            join_outputs(outputs)
+        }
+    }
 }
 
 fn strip_code_fence(text: &str) -> &str {
@@ -378,6 +653,17 @@ fn parse_plan(text: &str, max_workers: usize) -> Vec<PlannedSubtask> {
     subtasks
 }
 
+fn planner_system(max_workers: usize) -> String {
+    let split = if max_workers <= 1 {
+        "把用户任务整理为 1 个完整、可独立执行的子任务".to_owned()
+    } else {
+        format!("把用户任务拆解为 2 到 {max_workers} 个可并行执行的独立子任务（彼此不依赖）")
+    };
+    format!(
+        "你是任务规划者。{split}。只输出一个 JSON 数组，每个元素形如 {{\"name\":\"简短角色名\",\"instruction\":\"子任务说明\"}}，不要输出任何其他文字或代码围栏。"
+    )
+}
+
 fn now_millis() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -385,17 +671,28 @@ fn now_millis() -> u128 {
         .unwrap_or(0)
 }
 
+/// 按环境变量里的时间限制执行编排（见 [`OrchestrateLimits::from_env`]）。
 pub async fn orchestrate(
     request: OrchestrateRequest,
     caller: Arc<AgentFn>,
 ) -> Result<OrchestrateResponse> {
+    orchestrate_with_limits(request, caller, OrchestrateLimits::from_env()).await
+}
+
+pub async fn orchestrate_with_limits(
+    request: OrchestrateRequest,
+    caller: Arc<AgentFn>,
+    limits: OrchestrateLimits,
+) -> Result<OrchestrateResponse> {
     let strategy = validate_request(&request).map_err(|message| anyhow!(message))?;
+    let runner = Runner::new(caller, limits);
     let task = request.task.trim().to_owned();
     let synthesize_output = request.synthesize.unwrap_or(true);
     let specs: Vec<AgentSpec> = match &request.agents {
         Some(list) if !list.is_empty() => list.clone(),
         _ => default_agents(strategy),
     };
+    let mut warnings = Vec::new();
 
     let (final_answer, agents) = match strategy {
         Strategy::Parallel | Strategy::Debate => {
@@ -404,45 +701,67 @@ pub async fn orchestrate(
                 .enumerate()
                 .map(|(index, agent)| build_call(agent, index, strategy, &task, ""))
                 .collect();
-            let outputs = run_parallel(&caller, calls).await?;
-            let final_answer = if synthesize_output {
-                let system = if strategy == Strategy::Debate {
-                    DEBATE_MODERATOR_SYSTEM
-                } else {
-                    PARALLEL_MODERATOR_SYSTEM
-                };
-                let name = if strategy == Strategy::Debate {
-                    "judge"
-                } else {
-                    "moderator"
-                };
-                synthesize(&caller, name, system, &task, &outputs)
-                    .await?
-                    .output
+            let outputs = run_parallel(&runner, calls).await;
+            ensure_any_succeeded(&outputs)?;
+            let (name, system) = if strategy == Strategy::Debate {
+                ("judge", DEBATE_MODERATOR_SYSTEM)
             } else {
-                join_outputs(&outputs)
+                ("moderator", PARALLEL_MODERATOR_SYSTEM)
             };
+            let final_answer = finish(
+                &runner,
+                synthesize_output,
+                name,
+                system,
+                &task,
+                &outputs,
+                &mut warnings,
+            )
+            .await;
             (final_answer, outputs)
         }
         Strategy::Pipeline => {
-            let mut outputs = Vec::new();
+            let mut outputs: Vec<AgentOutput> = Vec::new();
             let mut previous = String::new();
+            let mut previous_truncated = false;
             for (index, agent) in specs.iter().enumerate() {
-                let call = build_call(agent, index, strategy, &task, &previous);
+                let mut call = build_call(agent, index, strategy, &task, &previous);
+                if previous_truncated {
+                    call.prompt.push_str("\n\n");
+                    call.prompt.push_str(TRUNCATED_PREVIOUS_NOTE);
+                }
                 let name = call.name.clone();
-                let reply = caller(call)
-                    .await
-                    .with_context(|| format!("pipeline stage '{name}' failed"))?;
-                previous = reply.text.clone();
-                outputs.push(AgentOutput {
-                    name,
-                    model: reply.model,
-                    output: reply.text,
-                    stop_reason: reply.stop_reason,
-                });
+                let model = call.model.clone();
+                match runner.call(call).await {
+                    Ok(reply) => {
+                        let output = AgentOutput::from_reply(name, reply);
+                        previous = output.output.clone();
+                        previous_truncated = output.truncated;
+                        outputs.push(output);
+                    }
+                    Err(error) => {
+                        if outputs.is_empty() {
+                            return Err(error.context(format!("pipeline stage '{name}' failed")));
+                        }
+                        let skipped = specs.len() - index - 1;
+                        warnings.push(format!(
+                            "pipeline stopped at stage '{name}' ({skipped} later stage(s) skipped); final_answer is the last successful stage's output"
+                        ));
+                        outputs.push(AgentOutput::failed(name, model, &error));
+                        break;
+                    }
+                }
+            }
+            if previous_truncated {
+                warnings.push(
+                    "the last pipeline stage was truncated by max_tokens and may be incomplete"
+                        .to_owned(),
+                );
             }
             let final_answer = outputs
-                .last()
+                .iter()
+                .rev()
+                .find(|output| output.succeeded())
                 .map(|output| output.output.clone())
                 .unwrap_or_default();
             (final_answer, outputs)
@@ -453,18 +772,25 @@ pub async fn orchestrate(
             } else {
                 specs.len().min(MAX_AGENTS)
             };
-            let planner_system = format!(
-                "你是任务规划者。把用户任务拆解为 2 到 {max_workers} 个可并行执行的独立子任务（彼此不依赖）。只输出一个 JSON 数组，每个元素形如 {{\"name\":\"简短角色名\",\"instruction\":\"子任务说明\"}}，不要输出任何其他文字或代码围栏。"
-            );
-            let plan_reply = caller(SubAgentCall {
-                name: "planner".to_owned(),
-                model: None,
-                system: Some(planner_system),
-                prompt: format!("用户任务：\n{task}"),
-            })
-            .await
-            .context("planner call failed")?;
-            let subtasks = parse_plan(&plan_reply.text, max_workers);
+            let plan_text = match runner
+                .call(SubAgentCall {
+                    name: "planner".to_owned(),
+                    model: None,
+                    system: Some(planner_system(max_workers)),
+                    prompt: format!("用户任务：\n{task}"),
+                })
+                .await
+            {
+                Ok(reply) => reply.text,
+                Err(error) => {
+                    warnings.push(format!(
+                        "planner failed, falling back to a single worker: {}",
+                        truncate_chars(&format!("{error:#}"), MAX_ERROR_CHARS)
+                    ));
+                    String::new()
+                }
+            };
+            let subtasks = parse_plan(&plan_text, max_workers);
             let calls: Vec<SubAgentCall> = subtasks
                 .iter()
                 .enumerate()
@@ -483,7 +809,9 @@ pub async fn orchestrate(
                         .unwrap_or_else(|| default_system(Strategy::Supervisor, &name));
                     SubAgentCall {
                         name,
-                        model: spec.and_then(|agent| agent.model.clone()),
+                        model: spec
+                            .and_then(|agent| agent.model.clone())
+                            .filter(|model| !model.trim().is_empty()),
                         system: Some(system),
                         prompt: format!(
                             "总任务：\n{task}\n\n你负责的子任务：{}\n\n请独立完成该子任务并给出完整结果。",
@@ -492,14 +820,18 @@ pub async fn orchestrate(
                     }
                 })
                 .collect();
-            let outputs = run_parallel(&caller, calls).await?;
-            let final_answer = if synthesize_output {
-                synthesize(&caller, "supervisor", SUPERVISOR_MODERATOR_SYSTEM, &task, &outputs)
-                    .await?
-                    .output
-            } else {
-                join_outputs(&outputs)
-            };
+            let outputs = run_parallel(&runner, calls).await;
+            ensure_any_succeeded(&outputs)?;
+            let final_answer = finish(
+                &runner,
+                synthesize_output,
+                "supervisor",
+                SUPERVISOR_MODERATOR_SYSTEM,
+                &task,
+                &outputs,
+                &mut warnings,
+            )
+            .await;
             (final_answer, outputs)
         }
     };
@@ -510,12 +842,15 @@ pub async fn orchestrate(
         task,
         final_answer,
         agents,
+        warnings,
     })
 }
 
+/// 拼接成功的子 agent 输出（失败的条目只在 `agents[].error` 里体现）。
 fn join_outputs(outputs: &[AgentOutput]) -> String {
     outputs
         .iter()
+        .filter(|output| output.succeeded())
         .map(|output| format!("[{}]\n{}", output.name, output.output))
         .collect::<Vec<_>>()
         .join("\n\n")
@@ -533,26 +868,54 @@ mod tests {
 
     type Recorded = Arc<Mutex<Vec<SubAgentCall>>>;
 
+    fn reply(text: &str, stop_reason: &str) -> Result<SubAgentReply> {
+        Ok(SubAgentReply {
+            model: "fake-model".to_owned(),
+            stop_reason: Some(stop_reason.to_owned()),
+            text: text.to_owned(),
+        })
+    }
+
     /// 假子 agent：记录所有调用；对 moderator/judge/supervisor/planner 返回固定结果。
     fn fake_caller(recorded: Recorded) -> Arc<AgentFn> {
         Arc::new(move |call: SubAgentCall| {
             recorded.lock().unwrap().push(call.clone());
             let name = call.name.clone();
-            let prompt = call.prompt.clone();
             Box::pin(async move {
                 let text = match name.as_str() {
                     "planner" => "[{\"name\":\"coder\",\"instruction\":\"写代码\"},{\"name\":\"tester\",\"instruction\":\"写测试\"}]".to_owned(),
                     "moderator" | "judge" | "supervisor" => format!("FINAL<{name}>"),
                     other => format!("OUT<{other}>"),
                 };
-                let _ = prompt;
-                Ok(SubAgentReply {
-                    model: "fake-model".to_owned(),
-                    stop_reason: Some("end_turn".to_owned()),
-                    text,
-                })
+                reply(&text, "end_turn")
             })
         })
+    }
+
+    /// 按名字决定行为的假子 agent：返回 `None` 时走 `fake_caller` 的默认结果。
+    fn scripted_caller(
+        recorded: Recorded,
+        script: impl Fn(&str) -> Option<BoxFuture<Result<SubAgentReply>>> + Send + Sync + 'static,
+    ) -> Arc<AgentFn> {
+        let fallback = fake_caller(Arc::default());
+        Arc::new(move |call: SubAgentCall| {
+            recorded.lock().unwrap().push(call.clone());
+            match script(&call.name) {
+                Some(future) => future,
+                None => fallback(call),
+            }
+        })
+    }
+
+    fn sleep_then(duration: Duration, text: &'static str) -> BoxFuture<Result<SubAgentReply>> {
+        Box::pin(async move {
+            tokio::time::sleep(duration).await;
+            reply(text, "end_turn")
+        })
+    }
+
+    fn fail(message: &'static str) -> BoxFuture<Result<SubAgentReply>> {
+        Box::pin(async move { Err(anyhow!(message)) })
     }
 
     fn request(task: &str, strategy: Option<&str>) -> OrchestrateRequest {
@@ -565,6 +928,22 @@ mod tests {
         }
     }
 
+    fn limits(per_call_ms: u64, total_ms: u64) -> OrchestrateLimits {
+        OrchestrateLimits {
+            per_call: Duration::from_millis(per_call_ms),
+            total: Duration::from_millis(total_ms),
+        }
+    }
+
+    fn agent(name: &str, prompt: Option<&str>) -> AgentSpec {
+        AgentSpec {
+            name: Some(name.to_owned()),
+            model: None,
+            system: None,
+            prompt: prompt.map(str::to_owned),
+        }
+    }
+
     #[tokio::test]
     async fn parallel_runs_default_agents_and_synthesizes() {
         let recorded: Recorded = Arc::default();
@@ -573,10 +952,12 @@ mod tests {
             .unwrap();
         assert_eq!(response.strategy, "parallel");
         assert_eq!(response.final_answer, "FINAL<moderator>");
+        assert!(response.warnings.is_empty());
         let names: Vec<_> = response.agents.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, vec!["analyst", "engineer"]);
         assert_eq!(response.agents[0].output, "OUT<analyst>");
         assert_eq!(response.agents[1].output, "OUT<engineer>");
+        assert!(response.agents.iter().all(|a| a.error.is_none() && !a.truncated));
         let calls = recorded.lock().unwrap();
         assert_eq!(calls.len(), 3, "2 agents + 1 moderator");
         let analyst = calls
@@ -625,6 +1006,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pipeline_template_without_previous_still_gets_previous_output() {
+        let recorded: Recorded = Arc::default();
+        let mut req = request("任务 {previous}", Some("pipeline"));
+        req.agents = Some(vec![
+            agent("first", Some("做：{task}")),
+            agent("second", Some("润色：{task}")),
+        ]);
+        let response = orchestrate(req, fake_caller(recorded.clone())).await.unwrap();
+        assert_eq!(response.final_answer, "OUT<second>");
+        let calls = recorded.lock().unwrap();
+        // 任务里的 `{previous}` 是用户文本，不能被替换。
+        assert_eq!(calls[0].prompt, "做：任务 {previous}");
+        assert_eq!(
+            calls[1].prompt,
+            "润色：任务 {previous}\n\n上一阶段的输出：\nOUT<first>"
+        );
+    }
+
+    #[test]
+    fn prompt_placeholders_are_substituted_in_a_single_pass() {
+        assert_eq!(
+            render_prompt("A {task} B {previous} C {other} {", "x {previous}", "P {task}"),
+            "A x {previous} B P {task} C {other} {"
+        );
+        assert_eq!(render_prompt("{previous}{task}", "t", "p"), "pt");
+    }
+
+    #[tokio::test]
     async fn debate_uses_advocate_critic_and_judge() {
         let recorded: Recorded = Arc::default();
         let response = orchestrate(request("远程办公好不好", Some("debate")), fake_caller(recorded.clone()))
@@ -650,38 +1059,42 @@ mod tests {
         let calls = recorded.lock().unwrap();
         assert_eq!(calls.len(), 4, "planner + 2 workers + supervisor");
         assert_eq!(calls[0].name, "planner");
+        assert!(calls[0].system.as_deref().unwrap().contains("2 到 3 个"));
         assert!(calls[1].prompt.contains("做一个贪吃蛇游戏"));
         assert!(calls[1].prompt.contains("写代码"));
         assert!(calls[3].prompt.contains("OUT<coder>"));
     }
 
+    #[test]
+    fn planner_wording_handles_a_single_worker() {
+        let single = planner_system(1);
+        assert!(!single.contains("2 到 1"), "{single}");
+        assert!(single.contains("1 个"));
+        assert!(planner_system(4).contains("2 到 4 个"));
+    }
+
     #[tokio::test]
     async fn supervisor_falls_back_when_planner_output_is_not_json() {
         let recorded: Recorded = Arc::default();
-        let caller: Arc<AgentFn> = Arc::new({
-            let recorded = recorded.clone();
-            move |call: SubAgentCall| {
-                recorded.lock().unwrap().push(call.clone());
-                let name = call.name.clone();
-                Box::pin(async move {
-                    let text = match name.as_str() {
-                        "planner" => "抱歉，我不想输出 JSON".to_owned(),
-                        "supervisor" => "FINAL<supervisor>".to_owned(),
-                        _ => format!("OUT<{name}>"),
-                    };
-                    Ok(SubAgentReply {
-                        model: "fake-model".to_owned(),
-                        stop_reason: Some("end_turn".to_owned()),
-                        text,
-                    })
-                })
-            }
+        let caller = scripted_caller(recorded, |name| match name {
+            "planner" => Some(Box::pin(async { reply("抱歉，我不想输出 JSON", "end_turn") }) as BoxFuture<_>),
+            _ => None,
         });
         let response = orchestrate(request("任务", Some("supervisor")), caller).await.unwrap();
         assert_eq!(response.final_answer, "FINAL<supervisor>");
         assert_eq!(response.agents.len(), 1);
         assert_eq!(response.agents[0].name, "worker");
         assert!(response.agents[0].output.starts_with("OUT<"));
+    }
+
+    #[tokio::test]
+    async fn supervisor_survives_a_failing_planner() {
+        let recorded: Recorded = Arc::default();
+        let caller = scripted_caller(recorded, |name| (name == "planner").then(|| fail("planner down")));
+        let response = orchestrate(request("任务", Some("supervisor")), caller).await.unwrap();
+        assert_eq!(response.final_answer, "FINAL<supervisor>");
+        assert_eq!(response.agents[0].name, "worker");
+        assert!(response.warnings[0].contains("planner down"));
     }
 
     #[test]
@@ -711,23 +1124,119 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failing_sub_agent_surfaces_error() {
-        let caller: Arc<AgentFn> = Arc::new(|call: SubAgentCall| {
-            let name = call.name.clone();
-            Box::pin(async move {
-                if name == "analyst" {
-                    Err(anyhow!("upstream exploded"))
-                } else {
-                    Ok(SubAgentReply {
-                        model: "m".into(),
-                        stop_reason: None,
-                        text: "ok".into(),
-                    })
-                }
-            })
+    async fn one_failing_sub_agent_does_not_fail_the_whole_run() {
+        let recorded: Recorded = Arc::default();
+        let caller = scripted_caller(recorded.clone(), |name| {
+            (name == "analyst").then(|| fail("upstream exploded"))
+        });
+        let response = orchestrate(request("task", Some("parallel")), caller).await.unwrap();
+        assert_eq!(response.final_answer, "FINAL<moderator>");
+        let analyst = &response.agents[0];
+        assert_eq!(analyst.name, "analyst");
+        assert!(analyst.output.is_empty());
+        let error = analyst.error.as_deref().unwrap();
+        assert!(error.contains("analyst") && error.contains("upstream exploded"), "{error}");
+        assert!(response.agents[1].error.is_none());
+
+        let calls = recorded.lock().unwrap();
+        let moderator = calls.iter().find(|call| call.name == "moderator").unwrap();
+        assert!(moderator.prompt.contains("调用失败"));
+        assert!(moderator.prompt.contains("OUT<engineer>"));
+
+        let json = _response_to_json(&response);
+        assert!(json["agents"][0]["error"].is_string());
+        assert!(json["agents"][1]["error"].is_null());
+        assert_eq!(json["agents"][1]["truncated"], false);
+        assert!(json.get("warnings").is_none(), "empty warnings are omitted");
+    }
+
+    #[tokio::test]
+    async fn all_sub_agents_failing_surfaces_error() {
+        let caller = scripted_caller(Arc::default(), |name| {
+            (name != "moderator").then(|| fail("upstream exploded"))
         });
         let error = orchestrate(request("task", Some("parallel")), caller).await.unwrap_err();
-        assert!(format!("{error:#}").contains("analyst"));
+        let message = format!("{error:#}");
+        assert!(message.contains("analyst") && message.contains("engineer"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn slow_sub_agent_times_out_without_blocking_others() {
+        let caller = scripted_caller(Arc::default(), |name| {
+            (name == "analyst").then(|| sleep_then(Duration::from_secs(30), "too late"))
+        });
+        let started = std::time::Instant::now();
+        let response = orchestrate_with_limits(request("task", Some("parallel")), caller, limits(100, 10_000))
+            .await
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(response.agents[0].error.as_deref().unwrap().contains("timed out"));
+        assert_eq!(response.agents[1].output, "OUT<engineer>");
+        assert_eq!(response.final_answer, "FINAL<moderator>");
+    }
+
+    #[tokio::test]
+    async fn total_budget_is_shared_across_stages() {
+        let caller = scripted_caller(Arc::default(), |name| {
+            (name == "reviewer").then(|| sleep_then(Duration::from_secs(30), "too late"))
+        });
+        let started = std::time::Instant::now();
+        let response = orchestrate_with_limits(request("task", Some("pipeline")), caller, limits(60_000, 200))
+            .await
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(response.final_answer, "OUT<drafter>");
+        assert!(response.agents[1].error.as_deref().unwrap().contains("timed out"));
+        assert!(response.warnings[0].contains("reviewer"));
+    }
+
+    #[tokio::test]
+    async fn pipeline_failing_on_the_first_stage_is_an_error() {
+        let caller = scripted_caller(Arc::default(), |name| (name == "drafter").then(|| fail("boom")));
+        let error = orchestrate(request("task", Some("pipeline")), caller).await.unwrap_err();
+        assert!(format!("{error:#}").contains("drafter"));
+    }
+
+    #[tokio::test]
+    async fn failing_moderator_falls_back_to_joined_outputs() {
+        let caller = scripted_caller(Arc::default(), |name| (name == "moderator").then(|| fail("overloaded")));
+        let response = orchestrate(request("task", Some("parallel")), caller).await.unwrap();
+        assert_eq!(response.final_answer, "[analyst]\nOUT<analyst>\n\n[engineer]\nOUT<engineer>");
+        assert!(response.warnings[0].contains("overloaded"));
+    }
+
+    #[tokio::test]
+    async fn truncated_outputs_are_flagged_to_the_synthesizer() {
+        let recorded: Recorded = Arc::default();
+        let caller = scripted_caller(recorded.clone(), |name| {
+            (name == "analyst")
+                .then(|| Box::pin(async { reply("半截的回答", TRUNCATED_STOP_REASON) }) as BoxFuture<_>)
+        });
+        let response = orchestrate(request("task", Some("parallel")), caller).await.unwrap();
+        assert!(response.agents[0].truncated);
+        assert!(!response.agents[1].truncated);
+        let calls = recorded.lock().unwrap();
+        let moderator = calls.iter().find(|call| call.name == "moderator").unwrap();
+        assert!(moderator.prompt.contains("被截断"));
+    }
+
+    #[test]
+    fn synthesis_prompt_is_capped() {
+        let output = |name: &str| AgentOutput {
+            name: name.to_owned(),
+            model: "m".to_owned(),
+            output: "字".repeat(100_000),
+            stop_reason: None,
+            truncated: false,
+            error: None,
+        };
+        let outputs = vec![output("a"), output("b"), output("c")];
+        let prompt = build_synthesis_prompt("任务", &outputs);
+        assert!(char_len(&prompt) < MAX_SYNTHESIS_OUTPUT_CHARS + 1_000, "{}", char_len(&prompt));
+        assert_eq!(prompt.matches("（已截断）").count(), 3);
+
+        let short = build_synthesis_prompt("任务", &[AgentOutput { output: "短".into(), ..output("a") }]);
+        assert!(!short.contains("已截断"));
     }
 
     #[test]
