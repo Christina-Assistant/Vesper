@@ -8,25 +8,25 @@ Built on top of:
 
 Quick Start (Windows / Linux):
   # 1. Pretrain a Chinese LM (uses built-in Chinese sample corpus if --data is omitted)
-  python C:/log/train_zh_lm.py train --out-dir C:/log/zh_lm_ckpt --steps 200
+  python forge/train_zh_lm.py train --out-dir forge/zh_lm_ckpt --steps 200
 
   # 2. Resume pretraining from a saved checkpoint
-  python C:/log/train_zh_lm.py train --resume C:/log/zh_lm_ckpt/last --out-dir C:/log/zh_lm_ckpt --steps 350
+  python forge/train_zh_lm.py train --resume forge/zh_lm_ckpt/last --out-dir forge/zh_lm_ckpt --steps 350
 
   # 3. LoRA Supervised Fine-Tuning (SFT) on Chinese Q&A JSONL & merge back to standalone weights
-  python C:/log/train_zh_lm.py sft --base-ckpt C:/log/zh_lm_ckpt/best --out-dir C:/log/zh_lm_sft --steps 120 --merge
+  python forge/train_zh_lm.py sft --base-ckpt forge/zh_lm_ckpt/best --out-dir forge/zh_lm_sft --steps 120 --merge
 
   # 4. Generate Chinese text with KV-Cache
-  python C:/log/train_zh_lm.py generate --ckpt C:/log/zh_lm_ckpt/best --prompt "人工智能是" --max-new-tokens 80
-  python C:/log/train_zh_lm.py generate --ckpt C:/log/zh_lm_sft/best --prompt "什么是深度学习？" --chat-format
+  python forge/train_zh_lm.py generate --ckpt forge/zh_lm_ckpt/best --prompt "人工智能是" --max-new-tokens 80
+  python forge/train_zh_lm.py generate --ckpt forge/zh_lm_sft/best --prompt "什么是深度学习？" --chat-format
 
   # 5. Interactive Chinese chat REPL
-  python C:/log/train_zh_lm.py chat --ckpt C:/log/zh_lm_sft/best
+  python forge/train_zh_lm.py chat --ckpt forge/zh_lm_sft/best
 
   # 6. Tool calling: synthesize data, train (from scratch or --base-ckpt), run the agent loop
-  python C:/log/vesper/train_zh_lm.py tool-data --out C:/log/vesper/data/zh_tool_sft.jsonl --num-samples 6000
-  python C:/log/vesper/train_zh_lm.py tool-train --out-dir C:/log/vesper/zh_tool_ckpt --steps 1500
-  python C:/log/vesper/train_zh_lm.py agent --ckpt C:/log/vesper/zh_tool_ckpt/best --prompt "12乘以7再加5是多少？"
+  python forge/train_zh_lm.py tool-data --out forge/data/zh_tool_sft.jsonl --num-samples 6000
+  python forge/train_zh_lm.py tool-train --out-dir forge/zh_tool_ckpt --steps 1500
+  python forge/train_zh_lm.py agent --ckpt forge/zh_tool_ckpt/best --prompt "12乘以7再加5是多少？"
 """
 
 from __future__ import annotations
@@ -45,6 +45,10 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
+
+# Default root for checkpoints / generated data. Override with VESPER_FORGE_DIR
+# (e.g. a scratch disk) instead of writing next to the source files.
+_OUT_DIR = Path(os.environ.get("VESPER_FORGE_DIR") or _THIS_DIR).expanduser()
 
 # Keep OpenBLAS single-threaded on Windows to avoid thread-pool memory spikes
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -989,7 +993,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- train ---
     p_train = sub.add_parser("train", help="Pretrain (or --resume) a Chinese GPT language model")
     p_train.add_argument("--data", type=str, default=None, help="Path to Chinese .txt file or directory of .txt files")
-    p_train.add_argument("--out-dir", type=str, default=str(_THIS_DIR / "zh_lm_ckpt"), help="Output checkpoint root dir")
+    p_train.add_argument("--out-dir", type=str, default=str(_OUT_DIR / "zh_lm_ckpt"), help="Output checkpoint root dir")
     p_train.add_argument("--resume", type=str, default=None, help="Checkpoint dir to resume from (e.g. .../last)")
     p_train.add_argument("--tokenizer", choices=["char", "bpe"], default="char", help="Tokenizer type (default: char)")
     p_train.add_argument("--vocab-size", type=int, default=0, help="Max vocab size (0 = all chars for char; 1024 for bpe)")
@@ -1029,7 +1033,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sft = sub.add_parser("sft", help="LoRA supervised fine-tuning on Chinese Q&A JSONL")
     p_sft.add_argument("--base-ckpt", type=str, required=True, help="Pretrained checkpoint dir (e.g. .../best)")
     p_sft.add_argument("--data", type=str, default=None, help="Path to Chinese SFT .jsonl file")
-    p_sft.add_argument("--out-dir", type=str, default=str(_THIS_DIR / "zh_lm_sft"), help="Output SFT checkpoint dir")
+    p_sft.add_argument("--out-dir", type=str, default=str(_OUT_DIR / "zh_lm_sft"), help="Output SFT checkpoint dir")
     p_sft.add_argument("--use-ema", action="store_true", default=True, help="Start SFT from EMA weights if available")
     p_sft.add_argument("--no-use-ema", action="store_false", dest="use_ema")
     p_sft.add_argument("--targets", type=str, default="wq,wk,wv,wo", help="Comma-separated Linear attr names for LoRA")
@@ -1076,7 +1080,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # --- tool-data ---
     p_td = sub.add_parser("tool-data", help="Synthesize multi-turn tool-calling SFT data (JSONL)")
-    p_td.add_argument("--out", type=str, default=str(_THIS_DIR / "data" / "zh_tool_sft.jsonl"), help="Output JSONL path")
+    p_td.add_argument("--out", type=str, default=str(_OUT_DIR / "data" / "zh_tool_sft.jsonl"), help="Output JSONL path")
     p_td.add_argument("--num-samples", type=int, default=6000, help="Number of conversations")
     p_td.add_argument("--seed", type=int, default=42, help="Random seed")
     p_td.set_defaults(func=cmd_tool_data)
@@ -1085,7 +1089,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tt = sub.add_parser("tool-train", help="Train tool calling (from scratch or extending --base-ckpt)")
     p_tt.add_argument("--data", type=str, default=None, help="Tool-calling chat JSONL (omit to synthesize)")
     p_tt.add_argument("--num-samples", type=int, default=6000, help="Conversations to synthesize if --data omitted")
-    p_tt.add_argument("--out-dir", type=str, default=str(_THIS_DIR / "zh_tool_ckpt"), help="Output checkpoint root dir")
+    p_tt.add_argument("--out-dir", type=str, default=str(_OUT_DIR / "zh_tool_ckpt"), help="Output checkpoint root dir")
     p_tt.add_argument("--base-ckpt", type=str, default=None, help="Optional pretrained/SFT checkpoint to extend")
     p_tt.add_argument("--use-ema", action="store_true", default=True, help="Start from base EMA weights if available")
     p_tt.add_argument("--no-use-ema", action="store_false", dest="use_ema")
