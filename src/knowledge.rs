@@ -1,6 +1,7 @@
 use std::{
+    collections::{HashMap, HashSet},
     fs,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -9,37 +10,110 @@ use anyhow::{bail, Context, Result};
 use reqwest::{redirect::Policy, Url};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{mysql::MySqlPoolOptions, MySql, MySqlPool, Row, Transaction};
+use sqlx::{mysql::MySqlPoolOptions, MySql, MySqlPool, QueryBuilder, Row, Transaction};
 
 const CHUNK_SIZE: usize = 800;
+/// 相邻知识块之间的重叠字符数（超长句硬切和普通段落打包都会用到）。
 const CHUNK_OVERLAP: usize = 100;
+/// `heading` 列是 VARCHAR(512)（按字符计）。
+const MAX_HEADING_CHARS: usize = 512;
+/// 知识块正文首行 `[章节路径]` 前缀的最大字符数，避免很深的章节路径挤占正文。
+const MAX_HEADING_PREFIX_CHARS: usize = 160;
+/// 切块算法版本：修改切块逻辑时 +1，内容没变的旧文档重新导入时也会按新算法重切。
+const CHUNKER_VERSION: u32 = 2;
+/// 单条 INSERT 最多写入的知识块行数。
+const CHUNK_INSERT_BATCH: usize = 200;
+/// 检索词最大字符数：ngram 自然语言模式会把每个二元组当作 OR 词，太长的查询只会带来噪音。
+const MAX_SEARCH_QUERY_CHARS: usize = 200;
+/// 超过这个长度的查询不再做 `LIKE '%…%'` 全表扫描兜底。
+const MAX_LIKE_QUERY_CHARS: usize = 64;
+/// 标题命中在综合得分中的权重。
+const TITLE_SCORE_WEIGHT: f64 = 0.5;
+/// 参与标题加权的最多文档数。
+const MAX_TITLE_CANDIDATES: i64 = 20;
 const MAX_SOURCE_BYTES: usize = 1_000_000;
 const MAX_DIRECTORY_FILES: usize = 50;
 const MAX_REDIRECTS: usize = 5;
 
-pub(crate) struct KnowledgeSource {
+const DOCUMENTS_TABLE: &str = "vesper_knowledge_documents";
+const CHUNKS_TABLE: &str = "vesper_knowledge_chunks";
+const SOURCE_HASH_UNIQUE_INDEX: &str = "uq_vesper_knowledge_source_hash";
+const SOURCE_HASH_PLAIN_INDEX: &str = "idx_vesper_knowledge_source_hash";
+const TITLE_FULLTEXT_INDEX: &str = "ft_vesper_knowledge_title";
+
+/// 新库建表语句。`knowledge_base.sql` 必须与这里保持一致（见单元测试
+/// `schema_file_matches_code`）；排序规则不写死，沿用数据库默认值。
+const CREATE_DOCUMENTS_TABLE: &str = "CREATE TABLE IF NOT EXISTS vesper_knowledge_documents (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    source VARCHAR(1024) NULL,
+    source_hash CHAR(64) NULL,
+    content_hash CHAR(64) NULL,
+    chunker_version INT UNSIGNED NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_vesper_knowledge_source_hash (source_hash),
+    FULLTEXT KEY ft_vesper_knowledge_title (title) WITH PARSER ngram
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+const CREATE_CHUNKS_TABLE: &str = "CREATE TABLE IF NOT EXISTS vesper_knowledge_chunks (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    document_id BIGINT UNSIGNED NOT NULL,
+    chunk_index INT UNSIGNED NOT NULL,
+    heading VARCHAR(512) NULL,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_vesper_knowledge_chunk (document_id, chunk_index),
+    FULLTEXT KEY ft_vesper_knowledge_content (content) WITH PARSER ngram,
+    CONSTRAINT fk_vesper_knowledge_document
+        FOREIGN KEY (document_id)
+        REFERENCES vesper_knowledge_documents (id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+/// 旧库补列（幂等）：(表, 列, 列定义)。
+const COLUMN_MIGRATIONS: &[(&str, &str, &str)] = &[
+    (DOCUMENTS_TABLE, "content_hash", "CHAR(64) NULL"),
+    (
+        DOCUMENTS_TABLE,
+        "updated_at",
+        "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+    ),
+    (DOCUMENTS_TABLE, "source_hash", "CHAR(64) NULL"),
+    (DOCUMENTS_TABLE, "chunker_version", "INT UNSIGNED NULL"),
+    (CHUNKS_TABLE, "heading", "VARCHAR(512) NULL"),
+    (
+        CHUNKS_TABLE,
+        "created_at",
+        "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+    ),
+];
+
+pub struct KnowledgeSource {
     pub title: String,
     pub source: Option<String>,
     pub content: String,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct KnowledgeChunk {
+pub struct KnowledgeChunk {
     /// 章节路径（如 "安装 › Linux"），用于检索展示和给知识块增加上下文。
     pub heading: Option<String>,
     pub content: String,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct StoredDocument {
+pub struct StoredDocument {
     pub id: u64,
     pub chunks: usize,
     /// source 相同的文档再次导入时是覆盖更新，而不是新增。
     pub updated: bool,
+    /// 再次导入时内容（和切块算法版本）都没变：只更新了标题，知识块原样保留。
+    pub unchanged: bool,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct KnowledgeDocumentSummary {
+pub struct KnowledgeDocumentSummary {
     pub id: u64,
     pub title: String,
     pub source: Option<String>,
@@ -49,19 +123,21 @@ pub(crate) struct KnowledgeDocumentSummary {
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct KnowledgeChunkView {
+pub struct KnowledgeChunkView {
     pub chunk_index: u32,
     pub heading: Option<String>,
     pub content: String,
 }
 
 #[derive(Clone)]
-pub(crate) struct KnowledgeStore {
+pub struct KnowledgeStore {
     pool: MySqlPool,
+    /// 标题 FULLTEXT 索引可用时才做标题加权检索。
+    title_search: bool,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct KnowledgeHit {
+pub struct KnowledgeHit {
     pub document_id: u64,
     pub title: String,
     pub source: Option<String>,
@@ -71,88 +147,165 @@ pub(crate) struct KnowledgeHit {
     pub score: f64,
 }
 
+#[derive(Clone, Copy)]
+enum SchemaObject<'a> {
+    Column { table: &'a str, column: &'a str },
+    Index { table: &'a str, index: &'a str },
+}
+
 impl KnowledgeStore {
-    pub(crate) async fn connect(database_url: &str) -> Result<Self> {
+    pub async fn connect(database_url: &str) -> Result<Self> {
         let pool = MySqlPoolOptions::new()
             .max_connections(5)
             .connect(database_url)
             .await
             .context("Failed to connect to MySQL knowledge database")?;
-        let store = Self { pool };
-        store.initialize().await?;
+        let mut store = Self {
+            pool,
+            title_search: false,
+        };
+        store.title_search = store.initialize().await?;
         Ok(store)
     }
 
-    async fn initialize(&self) -> Result<()> {
+    /// 建表 + 旧库迁移。返回标题 FULLTEXT 索引是否可用。
+    async fn initialize(&self) -> Result<bool> {
+        sqlx::query(CREATE_DOCUMENTS_TABLE)
+            .execute(&self.pool)
+            .await
+            .context("Failed to initialize knowledge documents table")?;
+        sqlx::query(CREATE_CHUNKS_TABLE)
+            .execute(&self.pool)
+            .await
+            .context("Failed to initialize knowledge chunks table")?;
+
+        for &(table, column, definition) in COLUMN_MIGRATIONS {
+            let statement = format!("ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}");
+            self.ensure_schema_object(SchemaObject::Column { table, column }, &statement)
+                .await?;
+        }
+
+        // 旧文档回填 source_hash（与 `normalize_source` + `sha256_hex` 一致：去掉首尾空白后的 SHA-256）。
         sqlx::query(
-            "CREATE TABLE IF NOT EXISTS vesper_knowledge_documents (
-                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                title VARCHAR(255) NOT NULL,
-                source VARCHAR(1024) NULL,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "UPDATE vesper_knowledge_documents
+             SET source_hash = SHA2(TRIM(source), 256)
+             WHERE source_hash IS NULL AND source IS NOT NULL AND TRIM(source) <> ''",
         )
         .execute(&self.pool)
         .await
-        .context("Failed to initialize knowledge documents table")?;
+        .context("Failed to backfill knowledge source hashes")?;
+        self.ensure_source_hash_index().await?;
 
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS vesper_knowledge_chunks (
-                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                document_id BIGINT UNSIGNED NOT NULL,
-                chunk_index INT UNSIGNED NOT NULL,
-                content TEXT NOT NULL,
-                UNIQUE KEY uq_vesper_knowledge_chunk (document_id, chunk_index),
-                FULLTEXT KEY ft_vesper_knowledge_content (content) WITH PARSER ngram,
-                CONSTRAINT fk_vesper_knowledge_document
-                    FOREIGN KEY (document_id)
-                    REFERENCES vesper_knowledge_documents (id)
-                    ON DELETE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        )
-        .execute(&self.pool)
-        .await
-        .context("Failed to initialize knowledge chunks table")?;
-
-        // 兼容旧库：按需补列（幂等）。
-        self.ensure_column(
-            "vesper_knowledge_documents",
-            "content_hash",
-            "VARCHAR(64) NULL",
-        )
-        .await?;
-        self.ensure_column(
-            "vesper_knowledge_documents",
-            "updated_at",
-            "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
-        )
-        .await?;
-        self.ensure_column("vesper_knowledge_chunks", "heading", "VARCHAR(512) NULL")
-            .await?;
-        Ok(())
+        let title_index = SchemaObject::Index {
+            table: DOCUMENTS_TABLE,
+            index: TITLE_FULLTEXT_INDEX,
+        };
+        let statement = format!(
+            "ALTER TABLE `{DOCUMENTS_TABLE}` ADD FULLTEXT KEY `{TITLE_FULLTEXT_INDEX}` (title) WITH PARSER ngram"
+        );
+        match self.ensure_schema_object(title_index, &statement).await {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                eprintln!(
+                    "warning: knowledge title FULLTEXT index is unavailable, title-weighted search disabled: {error:#}"
+                );
+                Ok(false)
+            }
+        }
     }
 
-    async fn ensure_column(&self, table: &str, column: &str, definition: &str) -> Result<()> {
-        let exists = sqlx::query(
-            "SELECT 1 AS found FROM information_schema.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+    /// `source_hash` 上优先建唯一索引（防止并发导入同一来源产生重复文档）；
+    /// 旧库已经存在重复来源时不擅自删数据，只建普通索引并提示。
+    async fn ensure_source_hash_index(&self) -> Result<()> {
+        let unique = SchemaObject::Index {
+            table: DOCUMENTS_TABLE,
+            index: SOURCE_HASH_UNIQUE_INDEX,
+        };
+        let plain = SchemaObject::Index {
+            table: DOCUMENTS_TABLE,
+            index: SOURCE_HASH_PLAIN_INDEX,
+        };
+        if self.schema_object_exists(unique).await? {
+            return Ok(());
+        }
+        let duplicate = sqlx::query(
+            "SELECT source_hash FROM vesper_knowledge_documents
+             WHERE source_hash IS NOT NULL
+             GROUP BY source_hash HAVING COUNT(*) > 1
+             LIMIT 1",
         )
-        .bind(table)
-        .bind(column)
         .fetch_optional(&self.pool)
         .await
-        .with_context(|| format!("Failed to inspect column {table}.{column}"))?;
-        if exists.is_none() {
-            let statement = format!("ALTER TABLE `{table}` ADD COLUMN {column} {definition}");
-            sqlx::query(&statement)
-                .execute(&self.pool)
-                .await
-                .with_context(|| format!("Failed to add column {table}.{column}"))?;
+        .context("Failed to check knowledge sources for duplicates")?;
+
+        if duplicate.is_none() {
+            let statement = format!(
+                "ALTER TABLE `{DOCUMENTS_TABLE}` ADD UNIQUE KEY `{SOURCE_HASH_UNIQUE_INDEX}` (source_hash)"
+            );
+            self.ensure_schema_object(unique, &statement).await?;
+            if self.schema_object_exists(plain).await? {
+                let statement =
+                    format!("ALTER TABLE `{DOCUMENTS_TABLE}` DROP INDEX `{SOURCE_HASH_PLAIN_INDEX}`");
+                if let Err(error) = sqlx::query(&statement).execute(&self.pool).await {
+                    eprintln!("warning: failed to drop redundant index {SOURCE_HASH_PLAIN_INDEX}: {error}");
+                }
+            }
+            return Ok(());
+        }
+
+        eprintln!(
+            "warning: {DOCUMENTS_TABLE} contains documents with duplicate sources; \
+             skipping the unique index on source_hash. Delete the duplicates and restart \
+             the API to enable it."
+        );
+        let statement = format!(
+            "ALTER TABLE `{DOCUMENTS_TABLE}` ADD KEY `{SOURCE_HASH_PLAIN_INDEX}` (source_hash)"
+        );
+        self.ensure_schema_object(plain, &statement).await
+    }
+
+    async fn schema_object_exists(&self, object: SchemaObject<'_>) -> Result<bool> {
+        let row = match object {
+            SchemaObject::Column { table, column } => sqlx::query(
+                "SELECT 1 AS found FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+                 LIMIT 1",
+            )
+            .bind(table)
+            .bind(column)
+            .fetch_optional(&self.pool)
+            .await
+            .with_context(|| format!("Failed to inspect column {table}.{column}"))?,
+            SchemaObject::Index { table, index } => sqlx::query(
+                "SELECT 1 AS found FROM information_schema.STATISTICS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+                 LIMIT 1",
+            )
+            .bind(table)
+            .bind(index)
+            .fetch_optional(&self.pool)
+            .await
+            .with_context(|| format!("Failed to inspect index {table}.{index}"))?,
+        };
+        Ok(row.is_some())
+    }
+
+    /// 不存在时执行 DDL。多个 API 实例同时启动时另一个实例可能已经加好了，
+    /// 所以 DDL 失败后会再检查一次，已存在就视为成功。
+    async fn ensure_schema_object(&self, object: SchemaObject<'_>, statement: &str) -> Result<()> {
+        if self.schema_object_exists(object).await? {
+            return Ok(());
+        }
+        if let Err(error) = sqlx::query(statement).execute(&self.pool).await {
+            if self.schema_object_exists(object).await? {
+                return Ok(());
+            }
+            return Err(error).with_context(|| format!("Failed to apply schema change: {statement}"));
         }
         Ok(())
     }
 
-    pub(crate) async fn add_document(
+    pub async fn add_document(
         &self,
         title: &str,
         source: Option<&str>,
@@ -168,28 +321,29 @@ impl KnowledgeStore {
     }
 
     /// 写入文档：
-    /// - 同一 `source`（例如同一个 URL / 文件路径）再次导入时会覆盖旧内容与知识块；
+    /// - 同一 `source`（例如同一个 URL / 文件路径，去掉首尾空白后比较）再次导入时覆盖旧内容与知识块；
+    ///   按 `source_hash` 加行锁查找，配合唯一索引避免并发导入产生重复文档；
+    /// - 内容 SHA-256 和切块版本都没变时跳过重切，只更新标题；
     /// - 每个知识块带章节标题（`heading` 列 + 内容首行 `[章节路径]`），便于检索与展示；
-    /// - 文档记录内容 SHA-256，方便前端排查是否内容有变化。
-    pub(crate) async fn add_documents(
-        &self,
-        documents: &[KnowledgeSource],
-    ) -> Result<Vec<StoredDocument>> {
+    /// - 知识块分批多行 INSERT。
+    pub async fn add_documents(&self, documents: &[KnowledgeSource]) -> Result<Vec<StoredDocument>> {
         let mut transaction = self.pool.begin().await?;
         let mut stored = Vec::with_capacity(documents.len());
         for document in documents {
-            let chunks = split_into_chunks(&document.content);
+            let source = normalize_source(document.source.as_deref());
+            let source_hash = source.map(sha256_hex);
             let content_hash = sha256_hex(&document.content);
-            let existing = match document
-                .source
-                .as_deref()
-                .map(str::trim)
-                .filter(|source| !source.is_empty())
-            {
-                Some(source) => sqlx::query(
-                    "SELECT id FROM vesper_knowledge_documents WHERE source = ? ORDER BY id LIMIT 1",
+            let existing = match source_hash.as_deref() {
+                Some(hash) => sqlx::query(
+                    "SELECT d.id, d.content_hash, d.chunker_version,
+                            CAST((SELECT COUNT(*) FROM vesper_knowledge_chunks c WHERE c.document_id = d.id) AS SIGNED) AS chunks
+                     FROM vesper_knowledge_documents d
+                     WHERE d.source_hash = ?
+                     ORDER BY d.id
+                     LIMIT 1
+                     FOR UPDATE",
                 )
-                .bind(source)
+                .bind(hash)
                 .fetch_optional(&mut *transaction)
                 .await?,
                 None => None,
@@ -197,13 +351,38 @@ impl KnowledgeStore {
 
             if let Some(row) = existing {
                 let document_id: u64 = row.try_get("id")?;
+                let old_hash: Option<String> = row.try_get("content_hash")?;
+                let old_version: Option<u32> = row.try_get("chunker_version")?;
+                let old_chunks: i64 = row.try_get("chunks")?;
+                if old_hash.as_deref() == Some(content_hash.as_str())
+                    && old_version == Some(CHUNKER_VERSION)
+                {
+                    // 内容没变：只同步标题（值相同时 MySQL 不会改动行，updated_at 也不变）。
+                    sqlx::query("UPDATE vesper_knowledge_documents SET title = ? WHERE id = ?")
+                        .bind(&document.title)
+                        .bind(document_id)
+                        .execute(&mut *transaction)
+                        .await?;
+                    stored.push(StoredDocument {
+                        id: document_id,
+                        chunks: old_chunks.max(0) as usize,
+                        updated: true,
+                        unchanged: true,
+                    });
+                    continue;
+                }
+
+                let chunks = split_into_chunks(&document.content);
                 sqlx::query(
                     "UPDATE vesper_knowledge_documents
-                     SET title = ?, content_hash = ?, updated_at = CURRENT_TIMESTAMP
+                     SET title = ?, source = ?, content_hash = ?, chunker_version = ?,
+                         updated_at = CURRENT_TIMESTAMP
                      WHERE id = ?",
                 )
                 .bind(&document.title)
+                .bind(source)
                 .bind(&content_hash)
+                .bind(CHUNKER_VERSION)
                 .bind(document_id)
                 .execute(&mut *transaction)
                 .await?;
@@ -216,15 +395,20 @@ impl KnowledgeStore {
                     id: document_id,
                     chunks: chunks.len(),
                     updated: true,
+                    unchanged: false,
                 });
             } else {
+                let chunks = split_into_chunks(&document.content);
                 let result = sqlx::query(
-                    "INSERT INTO vesper_knowledge_documents (title, source, content_hash)
-                     VALUES (?, ?, ?)",
+                    "INSERT INTO vesper_knowledge_documents
+                        (title, source, source_hash, content_hash, chunker_version)
+                     VALUES (?, ?, ?, ?, ?)",
                 )
                 .bind(&document.title)
-                .bind(document.source.as_deref())
+                .bind(source)
+                .bind(source_hash.as_deref())
                 .bind(&content_hash)
+                .bind(CHUNKER_VERSION)
                 .execute(&mut *transaction)
                 .await?;
                 let document_id = result.last_insert_id();
@@ -233,6 +417,7 @@ impl KnowledgeStore {
                     id: document_id,
                     chunks: chunks.len(),
                     updated: false,
+                    unchanged: false,
                 });
             }
         }
@@ -240,7 +425,7 @@ impl KnowledgeStore {
         Ok(stored)
     }
 
-    pub(crate) async fn delete_document(&self, document_id: u64) -> Result<bool> {
+    pub async fn delete_document(&self, document_id: u64) -> Result<bool> {
         let result = sqlx::query("DELETE FROM vesper_knowledge_documents WHERE id = ?")
             .bind(document_id)
             .execute(&self.pool)
@@ -248,7 +433,7 @@ impl KnowledgeStore {
         Ok(result.rows_affected() > 0)
     }
 
-    pub(crate) async fn list_documents(&self) -> Result<Vec<KnowledgeDocumentSummary>> {
+    pub async fn list_documents(&self) -> Result<Vec<KnowledgeDocumentSummary>> {
         let rows = sqlx::query(
             "SELECT d.id, d.title, d.source,
                     CAST(UNIX_TIMESTAMP(d.created_at) AS SIGNED) AS created_at,
@@ -276,7 +461,7 @@ impl KnowledgeStore {
             .collect()
     }
 
-    pub(crate) async fn get_document(
+    pub async fn get_document(
         &self,
         document_id: u64,
     ) -> Result<Option<(KnowledgeDocumentSummary, Vec<KnowledgeChunkView>)>> {
@@ -327,7 +512,17 @@ impl KnowledgeStore {
         Ok(Some((summary, chunks)))
     }
 
-    pub(crate) async fn search(&self, query: &str, limit: u8) -> Result<Vec<KnowledgeHit>> {
+    /// 检索：
+    /// 1. 正文 ngram FULLTEXT（自然语言模式），多取一些候选；
+    /// 2. 标题 FULLTEXT 命中的文档给其知识块加权，候选不够时补上这些文档的首个知识块；
+    /// 3. 都没命中且查询较短时，退回 `LIKE` 子串匹配（单字查询等 ngram 无法命中的情况）。
+    pub async fn search(&self, query: &str, limit: u8) -> Result<Vec<KnowledgeHit>> {
+        let query = sanitize_search_query(query);
+        let limit = usize::from(limit);
+        if query.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let candidate_limit = (limit * 2).min(100).max(limit) as i64;
         let rows = sqlx::query(
             "SELECT d.id AS document_id, d.title, d.source, c.chunk_index, c.heading, c.content,
                     MATCH(c.content) AGAINST (? IN NATURAL LANGUAGE MODE) AS score
@@ -337,40 +532,116 @@ impl KnowledgeStore {
              ORDER BY score DESC, c.chunk_index ASC
              LIMIT ?",
         )
-        .bind(query)
-        .bind(query)
-        .bind(i64::from(limit))
+        .bind(&query)
+        .bind(&query)
+        .bind(candidate_limit)
         .fetch_all(&self.pool)
         .await
         .context("Failed to search the MySQL knowledge base")?;
-
         let mut hits = rows
             .into_iter()
             .map(map_hit)
             .collect::<Result<Vec<_>>>()?;
 
-        // 单字查询 / ngram 没命中时，退回 LIKE 子串匹配（转义通配符）。
-        if hits.is_empty() {
-            let escaped = escape_like(query);
-            let pattern = format!("%{escaped}%");
+        if self.title_search {
+            // 标题加权只是锦上添花：失败时记录日志，仍返回正文检索结果。
+            match self.title_scores(&query).await {
+                Ok(title_scores) if !title_scores.is_empty() => {
+                    apply_title_scores(&mut hits, &title_scores);
+                    if hits.len() < limit {
+                        let present: HashSet<u64> = hits.iter().map(|hit| hit.document_id).collect();
+                        let missing: Vec<u64> = title_scores
+                            .iter()
+                            .map(|(id, _)| *id)
+                            .filter(|id| !present.contains(id))
+                            .take(limit - hits.len())
+                            .collect();
+                        match self.leading_chunks(&missing).await {
+                            Ok(mut extra) => {
+                                apply_title_scores(&mut extra, &title_scores);
+                                hits.extend(extra);
+                            }
+                            Err(error) => {
+                                eprintln!("warning: knowledge title search failed: {error:#}")
+                            }
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("warning: knowledge title search failed: {error:#}"),
+            }
+        }
+        sort_hits(&mut hits);
+        hits.truncate(limit);
+
+        if hits.is_empty() && char_len(&query) <= MAX_LIKE_QUERY_CHARS {
+            let pattern = format!("%{}%", escape_like(&query));
             let rows = sqlx::query(
                 "SELECT d.id AS document_id, d.title, d.source, c.chunk_index, c.heading, c.content,
-                        0.0 AS score
+                        0E0 AS score
                  FROM vesper_knowledge_chunks c
                  JOIN vesper_knowledge_documents d ON d.id = c.document_id
                  WHERE c.content LIKE ? OR d.title LIKE ?
-                 ORDER BY c.chunk_index ASC
+                 ORDER BY (d.title LIKE ?) DESC, d.updated_at DESC, d.id DESC, c.chunk_index ASC
                  LIMIT ?",
             )
             .bind(&pattern)
             .bind(&pattern)
-            .bind(i64::from(limit))
+            .bind(&pattern)
+            .bind(limit as i64)
             .fetch_all(&self.pool)
             .await
             .context("Failed to run fallback knowledge search")?;
             hits = rows.into_iter().map(map_hit).collect::<Result<Vec<_>>>()?;
         }
         Ok(hits)
+    }
+
+    /// 标题 FULLTEXT 得分（按得分降序）。
+    async fn title_scores(&self, query: &str) -> Result<Vec<(u64, f64)>> {
+        let rows = sqlx::query(
+            "SELECT id, MATCH(title) AGAINST (? IN NATURAL LANGUAGE MODE) AS score
+             FROM vesper_knowledge_documents
+             WHERE MATCH(title) AGAINST (? IN NATURAL LANGUAGE MODE)
+             ORDER BY score DESC
+             LIMIT ?",
+        )
+        .bind(query)
+        .bind(query)
+        .bind(MAX_TITLE_CANDIDATES)
+        .fetch_all(&self.pool)
+        .await
+        .context("Failed to search knowledge titles")?;
+        rows.into_iter()
+            .map(|row| Ok((row.try_get::<u64, _>("id")?, row.try_get::<f64, _>("score")?)))
+            .collect()
+    }
+
+    /// 指定文档的首个知识块（基础得分 0，由标题得分加权）。
+    async fn leading_chunks(&self, document_ids: &[u64]) -> Result<Vec<KnowledgeHit>> {
+        if document_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut builder = QueryBuilder::<MySql>::new(
+            "SELECT d.id AS document_id, d.title, d.source, c.chunk_index, c.heading, c.content,
+                    0E0 AS score
+             FROM vesper_knowledge_chunks c
+             JOIN vesper_knowledge_documents d ON d.id = c.document_id
+             WHERE c.chunk_index = 0 AND d.id IN (",
+        );
+        {
+            let mut separated = builder.separated(", ");
+            for id in document_ids {
+                separated.push_bind(*id);
+            }
+        }
+        builder.push(")");
+        let rows = builder
+            .build()
+            .fetch_all(&self.pool)
+            .await
+            .context("Failed to read leading knowledge chunks")?;
+        rows.into_iter().map(map_hit).collect()
     }
 }
 
@@ -386,6 +657,41 @@ fn map_hit(row: sqlx::mysql::MySqlRow) -> Result<KnowledgeHit> {
     })
 }
 
+/// 来源统一去掉首尾空白；空来源视为没有来源。
+fn normalize_source(source: Option<&str>) -> Option<&str> {
+    source.map(str::trim).filter(|source| !source.is_empty())
+}
+
+/// 清洗检索词：控制字符换成空格、折叠空白、截断到 `MAX_SEARCH_QUERY_CHARS` 个字符。
+fn sanitize_search_query(query: &str) -> String {
+    let cleaned: String = query
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    truncate_chars(&collapsed, MAX_SEARCH_QUERY_CHARS)
+        .trim_end()
+        .to_owned()
+}
+
+fn apply_title_scores(hits: &mut [KnowledgeHit], title_scores: &[(u64, f64)]) {
+    let scores: HashMap<u64, f64> = title_scores.iter().copied().collect();
+    for hit in hits {
+        if let Some(score) = scores.get(&hit.document_id) {
+            hit.score += TITLE_SCORE_WEIGHT * score;
+        }
+    }
+}
+
+fn sort_hits(hits: &mut [KnowledgeHit]) {
+    hits.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then(a.document_id.cmp(&b.document_id))
+            .then(a.chunk_index.cmp(&b.chunk_index))
+    });
+}
+
 fn escape_like(query: &str) -> String {
     query
         .replace('\\', "\\\\")
@@ -393,32 +699,55 @@ fn escape_like(query: &str) -> String {
         .replace('_', "\\_")
 }
 
+/// 知识块正文：章节路径写进首行 `[章节路径]`（过长时保留最具体的末尾部分），
+/// FULLTEXT 检索和训练时都能带上上下文。
+fn stored_chunk_content(heading: Option<&str>, content: &str) -> String {
+    match heading {
+        Some(heading) => format!(
+            "[{}]\n{content}",
+            truncate_chars_keep_end(heading, MAX_HEADING_PREFIX_CHARS)
+        ),
+        None => content.to_owned(),
+    }
+}
+
 async fn insert_chunks(
     transaction: &mut Transaction<'_, MySql>,
     document_id: u64,
     chunks: &[KnowledgeChunk],
 ) -> Result<()> {
-    for (index, chunk) in chunks.iter().enumerate() {
-        let heading = chunk
-            .heading
-            .as_deref()
-            .map(str::trim)
-            .filter(|heading| !heading.is_empty());
-        let stored_content = match heading {
-            // 章节路径写进知识块正文首行：FULLTEXT 检索和训练时都能带上上下文。
-            Some(heading) => format!("[{heading}]\n{}", chunk.content),
-            None => chunk.content.clone(),
-        };
-        sqlx::query(
-            "INSERT INTO vesper_knowledge_chunks (document_id, chunk_index, heading, content)
-             VALUES (?, ?, ?, ?)",
-        )
-        .bind(document_id)
-        .bind(index as u32)
-        .bind(heading)
-        .bind(&stored_content)
-        .execute(&mut **transaction)
-        .await?;
+    for (batch_index, batch) in chunks.chunks(CHUNK_INSERT_BATCH).enumerate() {
+        let offset = batch_index * CHUNK_INSERT_BATCH;
+        let rows: Vec<(u32, Option<String>, String)> = batch
+            .iter()
+            .enumerate()
+            .map(|(index, chunk)| {
+                let heading = chunk
+                    .heading
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|heading| !heading.is_empty());
+                (
+                    (offset + index) as u32,
+                    heading.map(|heading| truncate_chars(heading, MAX_HEADING_CHARS)),
+                    stored_chunk_content(heading, &chunk.content),
+                )
+            })
+            .collect();
+        let mut builder = QueryBuilder::<MySql>::new(
+            "INSERT INTO vesper_knowledge_chunks (document_id, chunk_index, heading, content) ",
+        );
+        builder.push_values(rows, |mut row, (chunk_index, heading, content)| {
+            row.push_bind(document_id)
+                .push_bind(chunk_index)
+                .push_bind(heading)
+                .push_bind(content);
+        });
+        builder
+            .build()
+            .execute(&mut **transaction)
+            .await
+            .context("Failed to insert knowledge chunks")?;
     }
     Ok(())
 }
@@ -432,7 +761,7 @@ fn sha256_hex(text: &str) -> String {
     out
 }
 
-pub(crate) fn read_local_sources(
+pub fn read_local_sources(
     root: &Path,
     requested_path: &str,
 ) -> Result<Vec<KnowledgeSource>> {
@@ -530,14 +859,20 @@ fn markdown_title(content: &str) -> Option<String> {
     None
 }
 
-pub(crate) async fn fetch_web_source(requested_url: &str) -> Result<KnowledgeSource> {
+pub async fn fetch_web_source(requested_url: &str) -> Result<KnowledgeSource> {
     let mut url = Url::parse(requested_url.trim()).context("invalid webpage URL")?;
     for redirect_count in 0..=MAX_REDIRECTS {
         let address = validate_public_url(&url).await?;
         let host = url.host_str().context("URL has no host")?.to_owned();
         // 总超时要覆盖「连接 + TLS + 读完整个响应体」：经本机加速器访问 GitHub 时
         // 吞吐可能只有 ~20KB/s，一个几百 KB 的仓库页下载就要几十秒，20 秒会误判超时。
-        let client = reqwest::Client::builder()
+        // 默认不走系统 / 环境变量代理：经代理访问时，上面固定解析到的公网 IP 不再生效，
+        // SSRF 校验会被绕过。确实需要代理才能访问外网时设置 VESPER_INGEST_USE_PROXY=1。
+        let mut builder = reqwest::Client::builder();
+        if !env_flag("VESPER_INGEST_USE_PROXY") {
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(120))
@@ -684,8 +1019,12 @@ fn detect_meta_charset(body: &[u8]) -> Option<String> {
 /// 本地个人使用时，如果要导入 localhost、局域网、Tailscale（100.x）或 Clash fake-ip（198.18.x）
 /// 地址，设置 VESPER_INGEST_ALLOW_PRIVATE_URLS=1 即可放行。
 fn allow_private_urls() -> bool {
+    env_flag("VESPER_INGEST_ALLOW_PRIVATE_URLS")
+}
+
+fn env_flag(name: &str) -> bool {
     matches!(
-        std::env::var("VESPER_INGEST_ALLOW_PRIVATE_URLS")
+        std::env::var(name)
             .ok()
             .as_deref()
             .map(str::trim)
@@ -752,24 +1091,54 @@ fn is_public_ip(address: IpAddr) -> bool {
                 || (first == 203 && second == 0 && third == 113))
         }
         IpAddr::V6(address) => {
-            let segments = address.segments();
-            if segments[..5] == [0, 0, 0, 0, 0] && segments[5] == 0xffff {
-                return is_public_ip(IpAddr::V4(Ipv4Addr::new(
-                    (segments[6] >> 8) as u8,
-                    segments[6] as u8,
-                    (segments[7] >> 8) as u8,
-                    segments[7] as u8,
-                )));
+            if let Some(embedded) = embedded_ipv4(&address) {
+                return is_public_ip(IpAddr::V4(embedded));
             }
+            let segments = address.segments();
             !(address.is_loopback()
                 || address.is_unspecified()
                 || address.is_multicast()
+                // fc00::/7 唯一本地地址
                 || (segments[0] & 0xfe00) == 0xfc00
+                // fe80::/10 链路本地、fec0::/10 站点本地（已废弃）
                 || (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] & 0xffc0) == 0xfec0
+                // 2001:db8::/32 文档地址
                 || (segments[0] == 0x2001 && segments[1] == 0x0db8)
-                || (segments[0] == 0x0064 && segments[1] == 0xff9b))
+                // 2001::/32 Teredo：隧道两端地址都可能指向内网，整体拒绝
+                || (segments[0] == 0x2001 && segments[1] == 0)
+                // 64:ff9b::/96 之外的 NAT64 前缀（如本地使用的 64:ff9b:1::/48）
+                || (segments[0] == 0x0064 && segments[1] == 0xff9b)
+                // 100::/64 丢弃前缀
+                || (segments[0] == 0x0100 && segments[1..4] == [0, 0, 0]))
         }
     }
+}
+
+/// 内嵌 IPv4 的 IPv6 地址形式，返回内嵌的 IPv4 以便按 IPv4 规则检查：
+/// IPv4-mapped `::ffff:a.b.c.d`、IPv4-translated `::ffff:0:a.b.c.d`、
+/// IPv4-compatible `::a.b.c.d`（`::` 与 `::1` 除外）、NAT64 `64:ff9b::a.b.c.d`、6to4 `2002:aabb:ccdd::/48`。
+fn embedded_ipv4(address: &Ipv6Addr) -> Option<Ipv4Addr> {
+    let s = address.segments();
+    let v4 = |high: u16, low: u16| {
+        Ipv4Addr::new((high >> 8) as u8, high as u8, (low >> 8) as u8, low as u8)
+    };
+    if s[..5] == [0, 0, 0, 0, 0] && s[5] == 0xffff {
+        return Some(v4(s[6], s[7]));
+    }
+    if s[..4] == [0, 0, 0, 0] && s[4] == 0xffff && s[5] == 0 {
+        return Some(v4(s[6], s[7]));
+    }
+    if s[..6] == [0, 0, 0, 0, 0, 0] && !(s[6] == 0 && s[7] <= 1) {
+        return Some(v4(s[6], s[7]));
+    }
+    if s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+        return Some(v4(s[6], s[7]));
+    }
+    if s[0] == 0x2002 {
+        return Some(v4(s[1], s[2]));
+    }
+    None
 }
 
 fn ensure_within_root(root: &Path, path: &Path) -> Result<()> {
@@ -1131,44 +1500,73 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
-/// 按 Markdown 标题 / 段落 / 代码块把文档切成带章节路径的知识块。
-pub(crate) fn split_into_chunks(text: &str) -> Vec<KnowledgeChunk> {
+/// 超长时保留末尾 `max_chars - 1` 个字符并在开头加 `…`（章节路径最具体的部分在末尾）。
+fn truncate_chars_keep_end(text: &str, max_chars: usize) -> String {
+    let total = char_len(text);
+    if total <= max_chars {
+        return text.to_owned();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    let keep = max_chars - 1;
+    let tail: String = text.chars().skip(total - keep).collect();
+    format!("…{}", tail.trim_start())
+}
+
+/// 文档中的一个块：段落 / 列表 / 引用，或完整的围栏代码块。
+struct Block {
+    text: String,
+    code: bool,
+}
+
+/// 按 Markdown 标题 / 段落 / 代码块把文档切成带章节路径的知识块：
+/// - 章节路径截断到 `MAX_HEADING_CHARS` 个字符；
+/// - 相邻的打包知识块之间带 `CHUNK_OVERLAP` 个字符左右的重叠（尽量从句子边界开始，不跨代码围栏）；
+/// - 超长代码块按行切分，每一片都重新补上开/闭围栏；
+/// - 没有闭合的围栏按普通文本处理，不会吞掉后面的标题；
+/// - 只有标题没有正文的文档也会生成一个由标题组成的知识块。
+pub fn split_into_chunks(text: &str) -> Vec<KnowledgeChunk> {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut sections: Vec<(String, Vec<String>)> = Vec::new();
+    let lines: Vec<&str> = normalized.lines().map(str::trim_end).collect();
+    let literal_fences = unmatched_fence_openers(&lines);
+
+    let mut sections: Vec<(String, Vec<Block>)> = Vec::new();
     let mut heading_stack: Vec<(usize, String)> = Vec::new();
+    let mut heading_lines: Vec<String> = Vec::new();
     let mut current_heading = String::new();
-    let mut blocks: Vec<String> = Vec::new();
+    let mut blocks: Vec<Block> = Vec::new();
     let mut paragraph: Vec<String> = Vec::new();
     let mut code_lines: Option<Vec<String>> = None;
     let mut fence_marker = String::new();
 
-    for raw_line in normalized.lines() {
-        let line = raw_line.trim_end();
-        if let Some(lines) = code_lines.as_mut() {
-            let trimmed_start = line.trim_start();
-            if !fence_marker.is_empty() && trimmed_start.starts_with(&fence_marker) {
-                lines.push(line.to_owned());
-                blocks.push(code_lines.take().unwrap().join("\n"));
+    for (index, line) in lines.iter().copied().enumerate() {
+        if let Some(code) = code_lines.as_mut() {
+            code.push(line.to_owned());
+            if is_fence_close(line.trim(), &fence_marker) {
+                if let Some(code) = code_lines.take() {
+                    blocks.push(Block {
+                        text: code.join("\n"),
+                        code: true,
+                    });
+                }
                 fence_marker.clear();
-            } else {
-                lines.push(line.to_owned());
             }
             continue;
         }
         let trimmed = line.trim();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            flush_paragraph(&mut paragraph, &mut blocks);
-            fence_marker = if trimmed.starts_with("```") {
-                "```".to_owned()
-            } else {
-                "~~~".to_owned()
-            };
-            code_lines = Some(vec![line.to_owned()]);
-            continue;
+        if !literal_fences.contains(&index) {
+            if let Some(marker) = fence_opener(trimmed) {
+                flush_paragraph(&mut paragraph, &mut blocks);
+                fence_marker = marker;
+                code_lines = Some(vec![line.to_owned()]);
+                continue;
+            }
         }
         if let Some((level, title)) = parse_markdown_heading(trimmed) {
             flush_paragraph(&mut paragraph, &mut blocks);
             flush_section(&mut sections, &current_heading, &mut blocks);
+            heading_lines.push(trimmed.to_owned());
             while heading_stack
                 .last()
                 .map_or(false, |(stack_level, _)| *stack_level >= level)
@@ -1176,11 +1574,12 @@ pub(crate) fn split_into_chunks(text: &str) -> Vec<KnowledgeChunk> {
                 heading_stack.pop();
             }
             heading_stack.push((level, title));
-            current_heading = heading_stack
+            let path = heading_stack
                 .iter()
                 .map(|(_, title)| title.as_str())
                 .collect::<Vec<_>>()
                 .join(" › ");
+            current_heading = truncate_chars(&path, MAX_HEADING_CHARS);
             continue;
         }
         if trimmed.is_empty() {
@@ -1189,8 +1588,13 @@ pub(crate) fn split_into_chunks(text: &str) -> Vec<KnowledgeChunk> {
         }
         paragraph.push(line.to_owned());
     }
-    if let Some(lines) = code_lines {
-        blocks.push(lines.join("\n"));
+    // `unmatched_fence_openers` 已经保证这里不会有未闭合的围栏；保险起见补上闭合围栏。
+    if let Some(mut code) = code_lines {
+        code.push(fence_marker.clone());
+        blocks.push(Block {
+            text: code.join("\n"),
+            code: true,
+        });
     }
     flush_paragraph(&mut paragraph, &mut blocks);
     flush_section(&mut sections, &current_heading, &mut blocks);
@@ -1201,20 +1605,26 @@ pub(crate) fn split_into_chunks(text: &str) -> Vec<KnowledgeChunk> {
         let mut current = String::new();
         let mut current_len = 0usize;
         for block in blocks {
-            let block = block.trim();
-            if block.is_empty() {
+            let text = block.text.trim();
+            if text.is_empty() {
                 continue;
             }
-            let block_len = char_len(block);
+            let block_len = char_len(text);
             if block_len > CHUNK_SIZE {
                 if !current.trim().is_empty() {
                     chunks.push(KnowledgeChunk {
                         heading: heading.clone(),
                         content: std::mem::take(&mut current),
                     });
-                    current_len = 0;
                 }
-                for piece in split_long_text(block) {
+                current.clear();
+                current_len = 0;
+                let pieces = if block.code {
+                    split_code_block(text)
+                } else {
+                    split_long_text(text)
+                };
+                for piece in pieces {
                     if piece.trim().is_empty() {
                         continue;
                     }
@@ -1226,17 +1636,26 @@ pub(crate) fn split_into_chunks(text: &str) -> Vec<KnowledgeChunk> {
                 continue;
             }
             if current_len > 0 && current_len + 2 + block_len > CHUNK_SIZE {
+                let finished = std::mem::take(&mut current);
+                current_len = 0;
+                let overlap = overlap_tail(&finished);
                 chunks.push(KnowledgeChunk {
                     heading: heading.clone(),
-                    content: std::mem::take(&mut current),
+                    content: finished,
                 });
-                current_len = 0;
+                if let Some(overlap) = overlap {
+                    let overlap_len = char_len(&overlap);
+                    if overlap_len + 2 + block_len <= CHUNK_SIZE {
+                        current = overlap;
+                        current_len = overlap_len;
+                    }
+                }
             }
             if !current.is_empty() {
                 current.push_str("\n\n");
                 current_len += 2;
             }
-            current.push_str(block);
+            current.push_str(text);
             current_len += block_len;
         }
         if !current.trim().is_empty() {
@@ -1246,26 +1665,162 @@ pub(crate) fn split_into_chunks(text: &str) -> Vec<KnowledgeChunk> {
             });
         }
     }
+
+    if chunks.is_empty() && !heading_lines.is_empty() {
+        for piece in split_long_text(&heading_lines.join("\n")) {
+            if !piece.trim().is_empty() {
+                chunks.push(KnowledgeChunk {
+                    heading: None,
+                    content: piece,
+                });
+            }
+        }
+    }
     chunks
 }
 
-fn flush_paragraph(paragraph: &mut Vec<String>, blocks: &mut Vec<String>) {
+/// 开围栏：至少 3 个连续的 ``` ` ``` 或 `~`，返回围栏标记本身（如 "````"）。
+fn fence_opener(trimmed: &str) -> Option<String> {
+    let first = trimmed.chars().next()?;
+    if first != '`' && first != '~' {
+        return None;
+    }
+    let count = trimmed.chars().take_while(|c| *c == first).count();
+    (count >= 3).then(|| first.to_string().repeat(count))
+}
+
+/// 闭围栏：与开围栏同字符、长度不短于开围栏，后面只能是空白。
+fn is_fence_close(trimmed: &str, marker: &str) -> bool {
+    let Some(fence_char) = marker.chars().next() else {
+        return false;
+    };
+    let count = trimmed.chars().take_while(|c| *c == fence_char).count();
+    count >= char_len(marker) && trimmed.chars().skip(count).all(char::is_whitespace)
+}
+
+/// 找出到文末都没有闭合的开围栏行，把它们当作普通文本（否则后面的标题都会被吞进代码块）。
+/// 去掉一个未闭合的开围栏后，后面的行可能形成新的配对，所以循环到稳定为止。
+fn unmatched_fence_openers(lines: &[&str]) -> HashSet<usize> {
+    let mut literal = HashSet::new();
+    loop {
+        let mut open: Option<(usize, String)> = None;
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let closes = matches!(&open, Some((_, marker)) if is_fence_close(trimmed, marker));
+            if closes {
+                open = None;
+                continue;
+            }
+            if open.is_none() && !literal.contains(&index) {
+                if let Some(marker) = fence_opener(trimmed) {
+                    open = Some((index, marker));
+                }
+            }
+        }
+        match open {
+            Some((index, _)) => {
+                literal.insert(index);
+            }
+            None => return literal,
+        }
+    }
+}
+
+/// 上一个知识块末尾约 `CHUNK_OVERLAP` 个字符，作为下一个知识块的开头：
+/// - 尽量从句子 / 行边界之后开始；
+/// - 末尾含代码围栏时只取最后一个围栏之后的文字，避免产生不成对的围栏。
+fn overlap_tail(text: &str) -> Option<String> {
+    let total = char_len(text);
+    if CHUNK_OVERLAP == 0 || total <= CHUNK_OVERLAP {
+        return None;
+    }
+    let start = text.char_indices().nth(total - CHUNK_OVERLAP)?.0;
+    let tail = &text[start..];
+    let last_fence = tail.rfind("```").max(tail.rfind("~~~"));
+    let candidate = match last_fence {
+        // 围栏标记是 ASCII，`fence + 3` 一定落在字符边界上。
+        Some(fence) => &tail[fence + 3..],
+        None => {
+            let boundary = tail
+                .char_indices()
+                .find(|(_, c)| {
+                    matches!(c, '。' | '！' | '？' | '；' | '!' | '?' | ';' | '.' | '\n')
+                })
+                .map(|(index, c)| index + c.len_utf8());
+            match boundary {
+                Some(boundary) if !tail[boundary..].trim().is_empty() => &tail[boundary..],
+                _ => tail,
+            }
+        }
+    };
+    let candidate = candidate.trim();
+    (!candidate.is_empty()).then(|| candidate.to_owned())
+}
+
+/// 超长围栏代码块按行切分，每片都带上原来的开围栏（含语言标注）和闭围栏。
+fn split_code_block(block: &str) -> Vec<String> {
+    let lines: Vec<&str> = block.lines().collect();
+    let opener = lines.first().copied().unwrap_or("").trim();
+    let Some(marker) = fence_opener(opener) else {
+        return split_long_text(block);
+    };
+    let closed = lines.len() > 1 && is_fence_close(lines[lines.len() - 1].trim(), &marker);
+    let body_end = if closed { lines.len() - 1 } else { lines.len() };
+    let body = &lines[1..body_end.max(1)];
+    let overhead = char_len(opener) + char_len(&marker) + 2;
+    let budget = CHUNK_SIZE.saturating_sub(overhead).max(CHUNK_SIZE / 2);
+
+    let wrap = |body_lines: &[String]| format!("{opener}\n{}\n{marker}", body_lines.join("\n"));
+    let mut pieces = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    let mut current_len = 0usize;
+    for line in body {
+        let segments: Vec<String> = if char_len(line) > budget {
+            line.chars()
+                .collect::<Vec<_>>()
+                .chunks(budget)
+                .map(|segment| segment.iter().collect())
+                .collect()
+        } else {
+            vec![(*line).to_owned()]
+        };
+        for segment in segments {
+            let segment_len = char_len(&segment);
+            if !current.is_empty() && current_len + 1 + segment_len > budget {
+                pieces.push(wrap(&current));
+                current.clear();
+                current_len = 0;
+            }
+            current_len += if current.is_empty() {
+                segment_len
+            } else {
+                segment_len + 1
+            };
+            current.push(segment);
+        }
+    }
+    if !current.is_empty() {
+        pieces.push(wrap(&current));
+    }
+    pieces
+}
+
+fn flush_paragraph(paragraph: &mut Vec<String>, blocks: &mut Vec<Block>) {
     if paragraph.is_empty() {
         return;
     }
     let text = paragraph.join("\n");
     let trimmed = text.trim();
     if !trimmed.is_empty() {
-        blocks.push(trimmed.to_owned());
+        blocks.push(Block {
+            text: trimmed.to_owned(),
+            code: false,
+        });
     }
     paragraph.clear();
 }
 
-fn flush_section(
-    sections: &mut Vec<(String, Vec<String>)>,
-    heading: &str,
-    blocks: &mut Vec<String>,
-) {
+fn flush_section(sections: &mut Vec<(String, Vec<Block>)>, heading: &str, blocks: &mut Vec<Block>) {
     if blocks.is_empty() {
         return;
     }
@@ -1558,5 +2113,201 @@ mod tests {
         assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1))));
         assert!(is_public_ip(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))));
         assert!(!is_public_ip(IpAddr::V6(Ipv6Addr::LOCALHOST)));
+    }
+
+    fn v6(text: &str) -> IpAddr {
+        IpAddr::V6(text.parse::<Ipv6Addr>().unwrap())
+    }
+
+    #[test]
+    fn url_import_checks_ipv4_embedded_in_ipv6() {
+        // IPv4-mapped / IPv4-compatible / IPv4-translated
+        assert!(!is_public_ip(v6("::ffff:127.0.0.1")));
+        assert!(!is_public_ip(v6("::ffff:10.1.2.3")));
+        assert!(is_public_ip(v6("::ffff:8.8.8.8")));
+        assert!(!is_public_ip(v6("::127.0.0.1")));
+        assert!(!is_public_ip(v6("::ffff:0:192.168.0.1")));
+        // 6to4：2002:c0a8:0101:: 内嵌 192.168.1.1
+        assert!(!is_public_ip(v6("2002:c0a8:101::1")));
+        assert!(is_public_ip(v6("2002:808:808::1")));
+        // NAT64 well-known prefix
+        assert!(!is_public_ip(v6("64:ff9b::10.0.0.1")));
+        assert!(is_public_ip(v6("64:ff9b::8.8.8.8")));
+        assert!(!is_public_ip(v6("64:ff9b:1::8.8.8.8")));
+        // Teredo、站点本地、未指定、回环
+        assert!(!is_public_ip(v6("2001:0:4136:e378:8000:63bf:3fff:fdd2")));
+        assert!(!is_public_ip(v6("fec0::1")));
+        assert!(!is_public_ip(v6("::")));
+        assert!(!is_public_ip(v6("::1")));
+        assert!(is_public_ip(v6("2606:4700:4700::1111")));
+    }
+
+    #[test]
+    fn packed_chunks_overlap_from_a_sentence_boundary() {
+        let first = "第一段的句子。".repeat(70);
+        let second = "第二段的句子。".repeat(70);
+        let chunks = split_into_chunks(&format!("{first}\n\n{second}"));
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].content, first);
+        let (overlap, rest) = chunks[1].content.split_once("\n\n").unwrap();
+        assert_eq!(rest, second);
+        assert!(!overlap.is_empty() && char_len(overlap) <= CHUNK_OVERLAP);
+        assert!(overlap.starts_with("第一段的句子。"));
+        assert!(chunks[0].content.ends_with(overlap));
+        for chunk in &chunks {
+            assert!(char_len(&chunk.content) <= CHUNK_SIZE);
+        }
+    }
+
+    #[test]
+    fn overlap_never_starts_inside_a_code_fence() {
+        let code = format!("```\n{}\n```", "x = 1\n".repeat(30).trim_end());
+        let tail = overlap_tail(&code);
+        assert!(tail.is_none(), "unexpected overlap: {tail:?}");
+        let mixed = format!("{code}\n\n后面的说明文字。");
+        assert_eq!(overlap_tail(&mixed).as_deref(), Some("后面的说明文字。"));
+    }
+
+    #[test]
+    fn long_code_blocks_are_split_with_fences_reopened() {
+        let body = (0..60)
+            .map(|i| format!("let value_{i} = {i}; // padding padding padding"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let text = format!("## 代码\n\n```rust\n{body}\n```");
+        let chunks = split_into_chunks(&text);
+        assert!(chunks.len() >= 3);
+        let mut seen = 0;
+        for chunk in &chunks {
+            assert_eq!(chunk.heading.as_deref(), Some("代码"));
+            assert!(char_len(&chunk.content) <= CHUNK_SIZE);
+            assert!(chunk.content.starts_with("```rust\n"), "{}", chunk.content);
+            assert!(chunk.content.ends_with("\n```"), "{}", chunk.content);
+            seen += chunk.content.matches("let value_").count();
+        }
+        assert_eq!(seen, 60);
+    }
+
+    #[test]
+    fn longer_fences_contain_shorter_ones() {
+        assert!(is_fence_close("```", "```"));
+        assert!(is_fence_close("````", "```"));
+        assert!(!is_fence_close("```rust", "```"));
+        assert!(!is_fence_close("``", "```"));
+        let chunks = split_into_chunks("````md\n```\ninner\n```\n````\n\nafter");
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].content, "````md\n```\ninner\n```\n````\n\nafter");
+    }
+
+    #[test]
+    fn unclosed_fence_does_not_swallow_later_headings() {
+        let chunks = split_into_chunks("# A\n\n```\nstray\n\n# B\n\n正文B");
+        let a = chunks
+            .iter()
+            .find(|chunk| chunk.heading.as_deref() == Some("A"))
+            .unwrap();
+        assert!(a.content.contains("stray"));
+        let b = chunks
+            .iter()
+            .find(|chunk| chunk.heading.as_deref() == Some("B"))
+            .unwrap();
+        assert_eq!(b.content, "正文B");
+    }
+
+    #[test]
+    fn heading_only_documents_keep_their_headings() {
+        let chunks = split_into_chunks("# 标题一\n\n## 标题二");
+        assert_eq!(chunks.len(), 1);
+        assert!(chunks[0].heading.is_none());
+        assert_eq!(chunks[0].content, "# 标题一\n## 标题二");
+    }
+
+    #[test]
+    fn long_heading_paths_are_truncated() {
+        let text = format!("# {}\n\n正文。", "长".repeat(600));
+        let chunks = split_into_chunks(&text);
+        let heading = chunks[0].heading.as_deref().unwrap();
+        assert_eq!(char_len(heading), MAX_HEADING_CHARS);
+
+        let stored = stored_chunk_content(Some(heading), "正文。");
+        let first_line = stored.lines().next().unwrap();
+        assert_eq!(char_len(first_line), MAX_HEADING_PREFIX_CHARS + 2);
+        assert!(first_line.starts_with("[…"));
+        assert_eq!(
+            stored_chunk_content(Some("安装 › Linux"), "正文"),
+            "[安装 › Linux]\n正文"
+        );
+    }
+
+    #[test]
+    fn search_queries_are_sanitized_and_capped() {
+        assert_eq!(sanitize_search_query("  hello\n\tworld\u{0}  "), "hello world");
+        assert_eq!(
+            char_len(&sanitize_search_query(&"字".repeat(300))),
+            MAX_SEARCH_QUERY_CHARS
+        );
+        assert!(sanitize_search_query(" \u{7} ").is_empty());
+    }
+
+    #[test]
+    fn sources_are_trimmed_before_hashing() {
+        assert_eq!(normalize_source(Some("  docs/a.md \n")), Some("docs/a.md"));
+        assert_eq!(normalize_source(Some("   ")), None);
+        assert_eq!(normalize_source(None), None);
+        // 与 MySQL `SHA2(..., 256)` 一致：小写十六进制。
+        assert_eq!(
+            sha256_hex("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn title_scores_boost_and_reorder_hits() {
+        let hit = |document_id: u64, chunk_index: u32, score: f64| KnowledgeHit {
+            document_id,
+            title: String::new(),
+            source: None,
+            chunk_index,
+            heading: None,
+            content: String::new(),
+            score,
+        };
+        let mut hits = vec![hit(1, 0, 1.0), hit(2, 3, 0.8), hit(2, 1, 0.8)];
+        apply_title_scores(&mut hits, &[(2, 1.0)]);
+        sort_hits(&mut hits);
+        let order: Vec<(u64, u32)> = hits
+            .iter()
+            .map(|hit| (hit.document_id, hit.chunk_index))
+            .collect();
+        assert_eq!(order, vec![(2, 1), (2, 3), (1, 0)]);
+        assert!((hits[0].score - 1.3).abs() < 1e-9);
+    }
+
+    fn normalize_sql(sql: &str) -> String {
+        sql.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn schema_file_matches_code() {
+        let schema = normalize_sql(include_str!("../knowledge_base.sql"));
+        for ddl in [CREATE_DOCUMENTS_TABLE, CREATE_CHUNKS_TABLE] {
+            let ddl = normalize_sql(ddl);
+            assert!(
+                schema.contains(&ddl),
+                "knowledge_base.sql is out of sync with the code:\n{ddl}"
+            );
+        }
+        // 迁移补的列在新库建表语句里也必须存在。
+        for &(table, column, _) in COLUMN_MIGRATIONS {
+            let ddl = if table == DOCUMENTS_TABLE {
+                CREATE_DOCUMENTS_TABLE
+            } else {
+                CREATE_CHUNKS_TABLE
+            };
+            assert!(
+                ddl.contains(&format!("\n    {column} ")),
+                "{table}.{column} missing from CREATE TABLE"
+            );
+        }
     }
 }
