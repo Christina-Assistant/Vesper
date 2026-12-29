@@ -1,20 +1,36 @@
 use std::{
     collections::HashMap,
     fs,
+    future::Future,
+    io::Write,
     path::{Component, Path, PathBuf},
+    pin::Pin,
     sync::Arc,
+    time::Duration,
 };
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
 const MAX_FILE_BYTES: u64 = 1_048_576;
+/// `list_files` output is fed back into a small model's prompt; cap the entry count.
+const MAX_LIST_ENTRIES: usize = 500;
+
+/// Boxed future returned by [`Tool::execute_async`].
+pub type ToolFuture = Pin<Box<dyn Future<Output = Result<Value>> + Send + 'static>>;
 
 pub trait Tool: Send + Sync {
     fn name(&self) -> &'static str;
     fn description(&self) -> &'static str;
     fn parameters(&self) -> Value;
+    /// Synchronous execution. May block (file I/O); async callers should use
+    /// [`ToolRegistry::call_async`], which keeps blocking work off the runtime.
     fn execute(&self, arguments: Value) -> Result<Value>;
+    /// Native async implementation for tools that mostly wait on the network.
+    /// `None` (the default) means "run [`Tool::execute`] on the blocking pool".
+    fn execute_async(&self, _arguments: &Value) -> Option<ToolFuture> {
+        None
+    }
 }
 
 #[derive(Default)]
@@ -108,12 +124,39 @@ impl ToolRegistry {
         tools
     }
 
+    pub fn contains(&self, name: &str) -> bool {
+        self.tools.contains_key(name)
+    }
+
+    pub fn names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self.tools.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// Blocking call. Do not use from async code; see [`ToolRegistry::call_async`].
     pub fn call(&self, name: &str, arguments: Value) -> Result<Value> {
         let tool = self
             .tools
             .get(name)
             .with_context(|| format!("unknown tool: {name}"))?;
         tool.execute(arguments)
+    }
+
+    /// Async call: network-bound tools run natively on the caller's runtime, everything
+    /// else runs on tokio's blocking pool so file I/O never stalls a runtime worker.
+    pub async fn call_async(&self, name: &str, arguments: Value) -> Result<Value> {
+        let tool = self
+            .tools
+            .get(name)
+            .cloned()
+            .with_context(|| format!("unknown tool: {name}"))?;
+        if let Some(future) = tool.execute_async(&arguments) {
+            return future.await;
+        }
+        tokio::task::spawn_blocking(move || tool.execute(arguments))
+            .await
+            .map_err(|error| anyhow!("tool task failed: {error}"))?
     }
 }
 
@@ -147,19 +190,44 @@ impl Tool for ListFiles {
             bail!("path is not a directory");
         }
 
+        // One broken symlink, a link pointing outside the workspace, or an entry we may not
+        // stat used to fail the whole listing; report such entries instead.
         let mut entries = Vec::new();
+        let mut unreadable = 0usize;
         for entry in fs::read_dir(&directory).context("failed to read directory")? {
-            let entry = entry.context("failed to read directory entry")?;
-            let resolved = fs::canonicalize(entry.path()).context("failed to resolve entry")?;
-            ensure_in_workspace(&self.workspace, &resolved)?;
-            let metadata = fs::metadata(&resolved).context("failed to read entry metadata")?;
+            let Ok(entry) = entry else {
+                unreadable += 1;
+                continue;
+            };
+            let kind = match fs::canonicalize(entry.path()) {
+                Ok(resolved) if resolved.starts_with(&self.workspace) => {
+                    match fs::metadata(&resolved) {
+                        Ok(metadata) if metadata.is_dir() => "directory",
+                        Ok(metadata) if metadata.is_file() => "file",
+                        Ok(_) => "other",
+                        Err(_) => "unreadable",
+                    }
+                }
+                Ok(_) => "outside_workspace",
+                Err(_) => "broken_link",
+            };
             entries.push(json!({
                 "name": entry.file_name().to_string_lossy(),
-                "kind": if metadata.is_dir() { "directory" } else if metadata.is_file() { "file" } else { "other" }
+                "kind": kind
             }));
         }
         entries.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
-        Ok(json!({ "path": relative, "entries": entries }))
+        let total = entries.len();
+        entries.truncate(MAX_LIST_ENTRIES);
+        let mut result = json!({ "path": relative, "entries": entries });
+        if total > MAX_LIST_ENTRIES {
+            result["truncated"] = json!(true);
+            result["total_entries"] = json!(total);
+        }
+        if unreadable > 0 {
+            result["unreadable_entries"] = json!(unreadable);
+        }
+        Ok(result)
     }
 }
 
@@ -230,28 +298,60 @@ impl Tool for WriteFile {
             bail!("content exceeds the 1 MiB limit");
         }
 
-        let target = self.workspace.join(&relative);
-        let parent = target
+        let file_name = relative
+            .file_name()
+            .context("file path must name a file")?
+            .to_owned();
+        let parent = self.workspace.join(&relative);
+        let parent = parent
             .parent()
             .context("file path has no parent directory")?;
         let resolved_parent =
             fs::canonicalize(parent).context("parent directory does not exist")?;
         ensure_in_workspace(&self.workspace, &resolved_parent)?;
+        // Everything below works on the canonical parent, so a path component swapped
+        // for a symlink after this point cannot redirect the write.
+        let target = resolved_parent.join(&file_name);
 
         match fs::symlink_metadata(&target) {
-            Ok(_) => {
-                let resolved_target =
-                    fs::canonicalize(&target).context("failed to resolve target")?;
-                ensure_in_workspace(&self.workspace, &resolved_target)?;
-                if !resolved_target.is_file() {
-                    bail!("target is not a regular file");
-                }
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                bail!("target is a symbolic link; refusing to write through it");
             }
+            Ok(metadata) if !metadata.is_file() => bail!("target is not a regular file"),
+            Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error).context("failed to inspect target"),
         }
 
-        fs::write(&target, content).context("failed to write file")?;
+        // Write to a fresh temporary file next to the target, then rename it into place.
+        // `fs::write` would follow a symlink planted at `target` after the check above
+        // (TOCTOU); `rename` replaces the directory entry itself and never follows it.
+        // It also means readers never observe a half-written file.
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or_default();
+        let temporary = resolved_parent.join(format!(
+            ".{}.vesper-tmp-{}-{unique}",
+            file_name.to_string_lossy(),
+            std::process::id()
+        ));
+        let written = (|| -> Result<()> {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)
+                .context("failed to create temporary file")?;
+            file.write_all(content.as_bytes())
+                .context("failed to write file")?;
+            file.sync_all().context("failed to flush file")?;
+            drop(file);
+            fs::rename(&temporary, &target).context("failed to move file into place")
+        })();
+        if written.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        written?;
         Ok(json!({ "path": relative, "bytes_written": content.len() }))
     }
 }
@@ -318,12 +418,37 @@ impl Tool for NowTool {
 /// `call_agent(prompt, system?)`：把一段任务交给另一个 agent（Anthropic Messages API，
 /// 官方 `anthropic` Rust SDK）并返回它的文字回答。凭证与端点沿用 SDK 的环境变量：
 /// `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL`（可选）；
-/// 模型取 `VESPER_CALL_AGENT_MODEL`，其次 `ANTHROPIC_MODEL`，默认 `claude-opus-5-6`。
-const DEFAULT_CALL_AGENT_MODEL: &str = "claude-opus-5-6";
+/// 模型取 `VESPER_CALL_AGENT_MODEL`，其次 `ANTHROPIC_MODEL`，默认 `claude-opus-5-5`。
+/// 每次调用受 `VESPER_AGENT_TIMEOUT_SECS`（默认 300 秒）限制。
+const DEFAULT_CALL_AGENT_MODEL: &str = "claude-opus-5-5";
 const DEFAULT_CALL_AGENT_MAX_TOKENS: i64 = 16_000;
+const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 300;
 const MAX_CALL_AGENT_PROMPT_BYTES: usize = 32_000;
 
 struct CallAgentTool;
+
+impl CallAgentTool {
+    /// Validates synchronously (so bad arguments fail without touching the network or a
+    /// runtime) and returns the request future.
+    fn prepare(arguments: &Value) -> Result<ToolFuture> {
+        let prompt = arguments
+            .get("prompt")
+            .and_then(Value::as_str)
+            .context("prompt must be a string")?
+            .trim();
+        if prompt.is_empty() {
+            bail!("prompt must not be empty");
+        }
+        if prompt.len() > MAX_CALL_AGENT_PROMPT_BYTES {
+            bail!("prompt exceeds the {MAX_CALL_AGENT_PROMPT_BYTES} byte limit");
+        }
+        let system = optional_string(arguments.get("system"), "system")?;
+        let prompt = prompt.to_owned();
+        let model = call_agent_model();
+        let max_tokens = call_agent_max_tokens();
+        Ok(Box::pin(call_claude(model, system, prompt, max_tokens)))
+    }
+}
 
 impl Tool for CallAgentTool {
     fn name(&self) -> &'static str {
@@ -353,43 +478,11 @@ impl Tool for CallAgentTool {
     }
 
     fn execute(&self, arguments: Value) -> Result<Value> {
-        let prompt = arguments
-            .get("prompt")
-            .and_then(Value::as_str)
-            .context("prompt must be a string")?
-            .trim();
-        if prompt.is_empty() {
-            bail!("prompt must not be empty");
-        }
-        if prompt.len() > MAX_CALL_AGENT_PROMPT_BYTES {
-            bail!("prompt exceeds the {MAX_CALL_AGENT_PROMPT_BYTES} byte limit");
-        }
-        let system = match arguments.get("system") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(text)) => {
-                let text = text.trim();
-                (!text.is_empty()).then(|| text.to_owned())
-            }
-            Some(_) => bail!("system must be a string"),
-        };
-        let prompt = prompt.to_owned();
-        let model = call_agent_model();
-        let max_tokens = call_agent_max_tokens();
+        block_on_detached("vesper-call-agent", Self::prepare(&arguments)?)
+    }
 
-        // `Tool::execute` 是同步接口，而 SDK 只有异步 API：在独立线程里起一个
-        // current-thread runtime，避免在调用方的 tokio worker 上嵌套 block_on。
-        std::thread::Builder::new()
-            .name("vesper-call-agent".to_owned())
-            .spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .context("failed to start call_agent runtime")?;
-                runtime.block_on(call_claude(model, system, prompt, max_tokens))
-            })
-            .context("failed to spawn call_agent thread")?
-            .join()
-            .map_err(|_| anyhow::anyhow!("call_agent thread panicked"))?
+    fn execute_async(&self, arguments: &Value) -> Option<ToolFuture> {
+        Some(Self::prepare(arguments).unwrap_or_else(failed_future))
     }
 }
 
@@ -435,6 +528,16 @@ impl Tool for CallAgentsTool {
     }
 
     fn execute(&self, arguments: Value) -> Result<Value> {
+        block_on_detached("vesper-call-agents", Self::prepare(&arguments)?)
+    }
+
+    fn execute_async(&self, arguments: &Value) -> Option<ToolFuture> {
+        Some(Self::prepare(arguments).unwrap_or_else(failed_future))
+    }
+}
+
+impl CallAgentsTool {
+    fn prepare(arguments: &Value) -> Result<ToolFuture> {
         let items = arguments
             .get("agents")
             .and_then(Value::as_array)
@@ -465,14 +568,7 @@ impl Tool for CallAgentsTool {
             if prompt.len() > MAX_CALL_AGENT_PROMPT_BYTES {
                 bail!("agents[{index}].prompt exceeds the {MAX_CALL_AGENT_PROMPT_BYTES} byte limit");
             }
-            let system = match item.get("system") {
-                None | Some(Value::Null) => None,
-                Some(Value::String(text)) => {
-                    let text = text.trim();
-                    (!text.is_empty()).then(|| text.to_owned())
-                }
-                Some(_) => bail!("agents[{index}].system must be a string"),
-            };
+            let system = optional_string(item.get("system"), &format!("agents[{index}].system"))?;
             let model = match item.get("model") {
                 None | Some(Value::Null) => call_agent_model(),
                 Some(Value::String(text)) if !text.trim().is_empty() => text.trim().to_owned(),
@@ -495,44 +591,77 @@ impl Tool for CallAgentsTool {
         }
 
         let max_tokens = call_agent_max_tokens();
-        std::thread::Builder::new()
-            .name("vesper-call-agents".to_owned())
-            .spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .context("failed to start call_agents runtime")?;
-                runtime.block_on(async move {
-                    let mut set = tokio::task::JoinSet::new();
-                    for (index, task) in tasks.into_iter().enumerate() {
-                        set.spawn(async move {
-                            let result =
-                                call_claude(task.model, task.system, task.prompt, max_tokens).await;
-                            (index, task.name, result)
-                        });
-                    }
-                    let mut slots: Vec<Option<Value>> = (0..set.len()).map(|_| None).collect();
-                    while let Some(joined) = set.join_next().await {
-                        let (index, name, result) = joined
-                            .map_err(|error| anyhow::anyhow!("call_agents task failed: {error}"))?;
-                        slots[index] = Some(match result {
-                            Ok(value) => json!({
-                                "name": name,
-                                "model": value["model"],
-                                "stop_reason": value["stop_reason"],
-                                "text": value["text"],
-                            }),
-                            Err(error) => json!({ "name": name, "error": error.to_string() }),
-                        });
-                    }
-                    let results: Vec<Value> = slots.into_iter().flatten().collect();
-                    Ok(json!({ "results": results }))
-                })
-            })
-            .context("failed to spawn call_agents thread")?
-            .join()
-            .map_err(|_| anyhow::anyhow!("call_agents thread panicked"))?
+        Ok(Box::pin(async move {
+            // JoinSet tasks are aborted if this future is dropped (client went away).
+            let mut set = tokio::task::JoinSet::new();
+            for (index, task) in tasks.into_iter().enumerate() {
+                set.spawn(async move {
+                    let result =
+                        call_claude(task.model, task.system, task.prompt, max_tokens).await;
+                    (index, task.name, result)
+                });
+            }
+            let mut slots: Vec<Option<Value>> = (0..set.len()).map(|_| None).collect();
+            while let Some(joined) = set.join_next().await {
+                let (index, name, result) =
+                    joined.map_err(|error| anyhow!("call_agents task failed: {error}"))?;
+                slots[index] = Some(match result {
+                    Ok(value) => json!({
+                        "name": name,
+                        "model": value["model"],
+                        "stop_reason": value["stop_reason"],
+                        "text": value["text"],
+                    }),
+                    Err(error) => json!({ "name": name, "error": error.to_string() }),
+                });
+            }
+            let results: Vec<Value> = slots.into_iter().flatten().collect();
+            Ok(json!({ "results": results }))
+        }))
     }
+}
+
+/// Runs `future` to completion for the synchronous [`Tool::execute`] path. A dedicated
+/// thread with its own current-thread runtime avoids nesting `block_on` inside a tokio
+/// worker when a caller (wrongly) uses the blocking API from async code.
+fn block_on_detached(thread_name: &str, future: ToolFuture) -> Result<Value> {
+    std::thread::Builder::new()
+        .name(thread_name.to_owned())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .context("failed to start sub-agent runtime")?;
+            runtime.block_on(future)
+        })
+        .context("failed to spawn sub-agent thread")?
+        .join()
+        .map_err(|_| anyhow!("sub-agent thread panicked"))?
+}
+
+fn failed_future(error: anyhow::Error) -> ToolFuture {
+    Box::pin(async move { Err::<Value, anyhow::Error>(error) })
+}
+
+fn optional_string(value: Option<&Value>, field: &str) -> Result<Option<String>> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            Ok((!text.is_empty()).then(|| text.to_owned()))
+        }
+        Some(_) => bail!("{field} must be a string"),
+    }
+}
+
+/// Per-request deadline for sub-agent calls: `VESPER_AGENT_TIMEOUT_SECS`, default 300.
+pub fn agent_timeout() -> Duration {
+    let seconds = std::env::var("VESPER_AGENT_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(DEFAULT_AGENT_TIMEOUT_SECS);
+    Duration::from_secs(seconds)
 }
 
 fn call_agent_model() -> String {
@@ -555,7 +684,7 @@ fn call_agent_max_tokens() -> i64 {
         .unwrap_or(DEFAULT_CALL_AGENT_MAX_TOKENS)
 }
 
-/// 解析默认子 agent 模型：`VESPER_CALL_AGENT_MODEL` → `ANTHROPIC_MODEL` → `claude-opus-5-6`。
+/// 解析默认子 agent 模型：`VESPER_CALL_AGENT_MODEL` → `ANTHROPIC_MODEL` → `claude-opus-5-5`。
 pub fn default_agent_model() -> String {
     call_agent_model()
 }
@@ -576,6 +705,8 @@ async fn call_claude(
         Client,
     };
 
+    // A client per call: cheap relative to a model call, and it keeps this future
+    // independent of whichever runtime polls it (the sync path uses a private runtime).
     let client = Client::from_env()
         .context("call_agent needs ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) in the API environment")?;
     let mut params = MessageCreateParams::new(
@@ -586,11 +717,16 @@ async fn call_claude(
     if let Some(system) = system {
         params = params.system(system);
     }
-    let message = client
-        .messages()
-        .create(params)
+    let deadline = agent_timeout();
+    let message = tokio::time::timeout(deadline, client.messages().create(params))
         .await
-        .map_err(|error| anyhow::anyhow!("call_agent request failed: {error}"))?;
+        .map_err(|_| {
+            anyhow!(
+                "call_agent timed out after {}s (VESPER_AGENT_TIMEOUT_SECS)",
+                deadline.as_secs()
+            )
+        })?
+        .map_err(|error| anyhow!("call_agent request failed: {error}"))?;
     if matches!(message.stop_reason, Some(StopReason::Refusal)) {
         bail!(
             "the sub-agent refused the request: {}",
@@ -1048,6 +1184,100 @@ mod tests {
             text.contains("VESPER_CALL_AGENT_OK"),
             "unexpected call_agent reply: {reply:#}"
         );
+    }
+
+    #[test]
+    fn write_file_replaces_existing_file_without_leaving_temporaries() {
+        let workspace = test_workspace();
+        let registry = ToolRegistry::with_file_tools(&workspace).unwrap();
+        fs::create_dir_all(workspace.join("sub")).unwrap();
+        registry
+            .call("write_file", json!({ "path": "sub/a.txt", "content": "one" }))
+            .unwrap();
+        registry
+            .call("write_file", json!({ "path": "sub/a.txt", "content": "two" }))
+            .unwrap();
+        assert_eq!(fs::read_to_string(workspace.join("sub/a.txt")).unwrap(), "two");
+        let names: Vec<String> = fs::read_dir(workspace.join("sub"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["a.txt".to_owned()]);
+
+        // A directory cannot be overwritten, and a missing parent is an error.
+        assert!(registry
+            .call("write_file", json!({ "path": "sub", "content": "x" }))
+            .is_err());
+        assert!(registry
+            .call("write_file", json!({ "path": "missing/a.txt", "content": "x" }))
+            .is_err());
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_tools_handle_symlinks_safely() {
+        let workspace = test_workspace();
+        let outside = test_workspace();
+        fs::write(outside.join("secret.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), workspace.join("escape")).unwrap();
+        std::os::unix::fs::symlink(workspace.join("nowhere"), workspace.join("dangling")).unwrap();
+        fs::write(workspace.join("ok.txt"), "ok").unwrap();
+        let registry = ToolRegistry::with_file_tools(&workspace).unwrap();
+
+        // Listing no longer fails because of one bad entry.
+        let listed = registry.call("list_files", json!({})).unwrap();
+        let kinds: Vec<(String, String)> = listed["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                (
+                    entry["name"].as_str().unwrap().to_owned(),
+                    entry["kind"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        assert!(kinds.contains(&("ok.txt".to_owned(), "file".to_owned())));
+        assert!(kinds.contains(&("escape".to_owned(), "outside_workspace".to_owned())));
+        assert!(kinds.contains(&("dangling".to_owned(), "broken_link".to_owned())));
+
+        // Writing through a symlink is refused, and the outside file is untouched.
+        assert!(registry
+            .call("write_file", json!({ "path": "escape", "content": "pwned" }))
+            .is_err());
+        assert_eq!(fs::read_to_string(outside.join("secret.txt")).unwrap(), "secret");
+        assert!(registry.call("read_file", json!({ "path": "escape" })).is_err());
+
+        fs::remove_dir_all(workspace).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[tokio::test]
+    async fn call_async_runs_sync_tools_on_the_blocking_pool_and_validates_agents() {
+        let registry = ToolRegistry::with_builtin_tools();
+        let value = registry
+            .call_async("calc", json!({ "expr": "6 * 7" }))
+            .await
+            .unwrap();
+        assert_eq!(value["value"], 42.0);
+        assert!(registry.call_async("missing", json!({})).await.is_err());
+        // Argument validation fails before any network access.
+        assert!(registry
+            .call_async("call_agent", json!({ "prompt": "  " }))
+            .await
+            .is_err());
+        assert!(registry
+            .call_async("call_agents", json!({ "agents": [] }))
+            .await
+            .is_err());
+    }
+
+    #[test]
+    fn agent_timeout_defaults_to_five_minutes() {
+        if std::env::var_os("VESPER_AGENT_TIMEOUT_SECS").is_none() {
+            assert_eq!(agent_timeout(), Duration::from_secs(300));
+        }
     }
 
     #[test]
