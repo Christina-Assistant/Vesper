@@ -45,6 +45,15 @@ INVALID = [
 ]
 
 
+def api_headers() -> dict:
+    """JSON headers; adds the bearer token when VESPER_API_TOKEN is set."""
+    headers = {"Content-Type": "application/json"}
+    token = os.environ.get("VESPER_API_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
 def api(method: str, path: str, payload: dict | None = None) -> dict:
     data = (
         json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -55,7 +64,7 @@ def api(method: str, path: str, payload: dict | None = None) -> dict:
         BASE + path,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json"},
+        headers=api_headers(),
     )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
