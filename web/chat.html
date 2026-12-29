@@ -782,6 +782,30 @@
         : `模型请求失败（HTTP ${response.status}）。请检查服务端日志和模型配置。`;
     }
 
+    // 服务端设置了 VESPER_API_TOKEN 时，/v1/* 需要 Bearer 令牌。
+    const API_TOKEN_KEY = "vesper_api_token";
+
+    async function postChat(body, signal, retried = false) {
+      const token = sessionStorage.getItem(API_TOKEN_KEY) || "";
+      const response = await fetch("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+      if (response.status === 401 && !retried) {
+        const entered = window.prompt("服务端要求 API 令牌（VESPER_API_TOKEN），请输入：", "");
+        if (entered && entered.trim()) {
+          sessionStorage.setItem(API_TOKEN_KEY, entered.trim());
+          return postChat(body, signal, true);
+        }
+      }
+      return response;
+    }
+
     async function sendMessage(text) {
       const prompt = text.trim();
       if (!prompt || sendButton.disabled) return;
@@ -797,17 +821,10 @@
       scrollToLatest();
 
       try {
-        const response = await fetch("/v1/chat/completions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: "vesper-local",
-            messages,
-            max_tokens: 512,
-            temperature: 0.2,
-          }),
-          signal: activeRequest.signal,
-        });
+        const response = await postChat(
+          { model: "vesper-local", messages, max_tokens: 512, temperature: 0.2 },
+          activeRequest.signal,
+        );
         const result = await response.json().catch(() => null);
         if (!response.ok) throw new Error(describeError(response, result));
 
@@ -844,7 +861,9 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const health = await response.json();
         connection.dataset.state = "online";
-        connectionLabel.textContent = "API 已连接";
+        connectionLabel.textContent = health.status === "degraded"
+          ? `API 已连接（模型 ${health.worker?.state || "不可用"}）`
+          : "API 已连接";
         modelCaption.textContent = health.model || "Vesper 模型";
         modelPill.textContent = health.model || "Vesper 本地模型";
       } catch {
