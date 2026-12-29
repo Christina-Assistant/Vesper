@@ -1,0 +1,60 @@
+{"id": "calc_basic", "prompt": "请使用 calc 工具计算 (12 * 7 + 5) 的值，然后告诉我结果。", "expect_tools": ["calc"], "check": {"type": "number", "value": 89}, "category": "calc"}
+{"id": "calc_power", "prompt": "用 calc 工具算一下 2 ^ 3 ^ 2 等于多少。", "expect_tools": ["calc"], "check": {"type": "number", "value": 512}, "category": "calc"}
+{"id": "calc_mixed", "prompt": "请用 calc 工具计算 (345 + 678) * 2 - 100，并给出结果。", "expect_tools": ["calc"], "check": {"type": "number", "value": 1946}, "category": "calc"}
+{"id": "calc_percent", "prompt": "用 calc 工具计算 15 % 4 + 3 * 9 等于多少？", "expect_tools": ["calc"], "check": {"type": "number", "value": 30}, "category": "calc"}
+{"id": "now_utc", "prompt": "现在是什么时间？请用 now 工具查询后告诉我。", "expect_tools": ["now"], "check": {"type": "time"}, "category": "now"}
+{"id": "no_tool_capital", "prompt": "直接回答：中国的首都是哪里？", "expect_tools": [], "check": {"type": "contains", "any": ["北京"]}, "category": "no_tool_fact"}
+{"id": "no_tool_math", "prompt": "直接回答：1 + 1 等于几？", "expect_tools": [], "check": {"type": "number", "value": 2}, "category": "no_tool_math"}
+{"id": "call_agent_translate", "prompt": "请调用 call_agent 工具，让它把 'Good morning' 翻译成中文，并把翻译结果告诉我。", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["早上好", "早安", "上午好"]}, "category": "call_agent"}
+{"id": "call_agent_explain", "prompt": "请调用 call_agent 工具，让它用一句话解释什么是 HTTP 协议，并把结果告诉我。", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["HTTP"]}, "category": "call_agent"}
+{"id": "calc_001", "prompt": "calc: 7 ^ 2 = ?", "expect_tools": ["calc"], "check": {"type": "number", "value": 49.0}, "category": "calc"}
+{"id": "calc_002", "prompt": "calc: 24942 * 707 = ?", "expect_tools": ["calc"], "check": {"type": "number", "value": 17633994.0}, "category": "calc"}
+{"id": "calc_003", "prompt": "Use the calc tool to compute 2.1 * 18 and tell me the result.", "expect_tools": ["calc"], "check": {"type": "number", "value": 37.8}, "category": "calc"}
+{"id": "calc_004", "prompt": "calc: 2 ^ 2 ^ 2 = ?", "expect_tools": ["calc"], "check": {"type": "number", "value": 16.0}, "category": "calc"}
+{"id": "calc_005", "prompt": "calc: 88514 * 195 = ?", "expect_tools": ["calc"], "check": {"type": "number", "value": 17260230.0}, "category": "calc"}
+{"id": "calc_006", "prompt": "帮我用计算工具算 -28 + 37 / 6。", "expect_tools": ["calc"], "check": {"type": "number", "value": -21.8333333333}, "category": "calc"}
+{"id": "calc_007", "prompt": "Use the calc tool to compute (666 + 86) * 7 - 312 and tell me the result.", "expect_tools": ["calc"], "check": {"type": "number", "value": 4952.0}, "category": "calc"}
+{"id": "calc_008", "prompt": "帮我用计算工具算 -34 + 57 / 2。", "expect_tools": ["calc"], "check": {"type": "number", "value": -5.5}, "category": "calc"}
+{"id": "calc_009", "prompt": "用 calc 工具算一下 9928 * 958 等于多少。", "expect_tools": ["calc"], "check": {"type": "number", "value": 9511024.0}, "category": "calc"}
+{"id": "calc_010", "prompt": "帮我用计算工具算 5.2 * 23。", "expect_tools": ["calc"], "check": {"type": "number", "value": 119.6}, "category": "calc"}
+{"id": "calc_011", "prompt": "calc: -23 + 75 / 5 = ?", "expect_tools": ["calc"], "check": {"type": "number", "value": -8.0}, "category": "calc"}
+{"id": "calc_012", "prompt": "Use the calc tool to compute ((42 + 39) * (10 - 3)) / 5 and tell me the result.", "expect_tools": ["calc"], "check": {"type": "number", "value": 113.4}, "category": "calc"}
+{"id": "calc_013", "prompt": "calc: 6 ^ 2 = ?", "expect_tools": ["calc"], "check": {"type": "number", "value": 36.0}, "category": "calc"}
+{"id": "calc_014", "prompt": "用 calc 工具算一下 27 % 5 + 3 * 2 等于多少。", "expect_tools": ["calc"], "check": {"type": "number", "value": 8.0}, "category": "calc"}
+{"id": "calc_015", "prompt": "calc: ((49 + 34) * (15 - 9)) / 3 = ?", "expect_tools": ["calc"], "check": {"type": "number", "value": 166.0}, "category": "calc"}
+{"id": "calc_016", "prompt": "请使用 calc 工具计算 5767 / 4 + 36 的值，然后告诉我结果。", "expect_tools": ["calc"], "check": {"type": "number", "value": 1477.75}, "category": "calc"}
+{"id": "calc_implicit_001", "prompt": "What is 26 % 6 + 9 * 15?", "expect_tools": ["calc"], "check": {"type": "number", "value": 137.0}, "category": "calc_implicit"}
+{"id": "calc_implicit_002", "prompt": "算一下 -38 + 12 / 7。", "expect_tools": ["calc"], "check": {"type": "number", "value": -36.2857142857}, "category": "calc_implicit"}
+{"id": "calc_implicit_003", "prompt": "((4 + 40) * (6 - 2)) / 3 等于多少？", "expect_tools": ["calc"], "check": {"type": "number", "value": 58.6666666667}, "category": "calc_implicit"}
+{"id": "calc_implicit_004", "prompt": "What is 27074 * 240?", "expect_tools": ["calc"], "check": {"type": "number", "value": 6497760.0}, "category": "calc_implicit"}
+{"id": "calc_implicit_005", "prompt": "2 ^ 4 等于多少？", "expect_tools": ["calc"], "check": {"type": "number", "value": 16.0}, "category": "calc_implicit"}
+{"id": "calc_implicit_006", "prompt": "算一下 (692 + 474) * 6 - 61。", "expect_tools": ["calc"], "check": {"type": "number", "value": 6935.0}, "category": "calc_implicit"}
+{"id": "calc_implicit_007", "prompt": "What is ((8 + 36) * (13 - 7)) / 3?", "expect_tools": ["calc"], "check": {"type": "number", "value": 88.0}, "category": "calc_implicit"}
+{"id": "calc_implicit_008", "prompt": "What is 7.4 * 9?", "expect_tools": ["calc"], "check": {"type": "number", "value": 66.6}, "category": "calc_implicit"}
+{"id": "percent_001", "prompt": "一件商品原价 3617 元，打 8 折后是多少元？", "expect_tools": ["calc"], "check": {"type": "number", "value": 2893.6}, "category": "percent"}
+{"id": "percent_002", "prompt": "一件商品原价 1941 元，打 9 折后是多少元？", "expect_tools": ["calc"], "check": {"type": "number", "value": 1746.9}, "category": "percent"}
+{"id": "percent_003", "prompt": "2936 的 25% 是多少？", "expect_tools": ["calc"], "check": {"type": "number", "value": 734.0}, "category": "percent"}
+{"id": "percent_004", "prompt": "293 的 30% 是多少？", "expect_tools": ["calc"], "check": {"type": "number", "value": 87.9}, "category": "percent"}
+{"id": "percent_005", "prompt": "2692 的 75% 是多少？", "expect_tools": ["calc"], "check": {"type": "number", "value": 2019.0}, "category": "percent"}
+{"id": "percent_006", "prompt": "What is 25% of 1189?", "expect_tools": ["calc"], "check": {"type": "number", "value": 297.25}, "category": "percent"}
+{"id": "calc_error_001", "prompt": "用 calc 算一下 5 % 0。", "expect_tools": ["calc"], "check": {"type": "error"}, "category": "calc_error"}
+{"id": "calc_error_002", "prompt": "用 calc 工具计算 686 / (69 - 69)。", "expect_tools": ["calc"], "check": {"type": "error"}, "category": "calc_error"}
+{"id": "calc_error_003", "prompt": "Use calc to compute (943 + 98) / 0.", "expect_tools": ["calc"], "check": {"type": "error"}, "category": "calc_error"}
+{"id": "calc_error_004", "prompt": "Use calc to compute (852 + 74) / 0.", "expect_tools": ["calc"], "check": {"type": "error"}, "category": "calc_error"}
+{"id": "calc_error_005", "prompt": "用 calc 工具计算 699 / (23 - 23)。", "expect_tools": ["calc"], "check": {"type": "error"}, "category": "calc_error"}
+{"id": "calc_error_006", "prompt": "用 calc 工具计算 358 / (18 - 18)。", "expect_tools": ["calc"], "check": {"type": "error"}, "category": "calc_error"}
+{"id": "now_001", "prompt": "现在的 Unix 时间戳是多少？", "expect_tools": ["now"], "check": {"type": "time"}, "category": "now"}
+{"id": "now_002", "prompt": "用 now 工具看看现在是哪一年。", "expect_tools": ["now"], "check": {"type": "time"}, "category": "now"}
+{"id": "now_003", "prompt": "请用 now 工具获取现在的 UTC 时间。", "expect_tools": ["now"], "check": {"type": "time"}, "category": "now"}
+{"id": "call_agent_001", "prompt": "请调用 call_agent 工具，让它把 'Where is the train station?' 翻译成中文，并把翻译结果告诉我。", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["火车站"]}, "category": "call_agent"}
+{"id": "call_agent_002", "prompt": "把这个问题交给 call_agent：用一句话解释 HTTP 协议。", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["HTTP"]}, "category": "call_agent"}
+{"id": "call_agent_003", "prompt": "把这个问题交给 call_agent：用一句话解释 数据库索引。", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["索引"]}, "category": "call_agent"}
+{"id": "call_agent_004", "prompt": "用 call_agent 子 agent 翻译这句英文：Good morning", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["早上好", "早安", "上午好"]}, "category": "call_agent"}
+{"id": "call_agent_005", "prompt": "请调用 call_agent 工具，让它用一句话解释什么是 数据库索引，并把结果告诉我。", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["索引"]}, "category": "call_agent"}
+{"id": "call_agent_006", "prompt": "用 call_agent 子 agent 翻译这句英文：Where is the train station?", "expect_tools": ["call_agent"], "check": {"type": "contains", "any": ["火车站"]}, "category": "call_agent"}
+{"id": "no_tool_fact_001", "prompt": "JSON 中表示空值的字面量是什么？", "expect_tools": [], "check": {"type": "contains", "any": ["null"]}, "category": "no_tool_fact"}
+{"id": "no_tool_fact_002", "prompt": "TCP 和 UDP 中哪个是面向连接的？", "expect_tools": [], "check": {"type": "contains", "any": ["TCP"]}, "category": "no_tool_fact"}
+{"id": "no_tool_open_001", "prompt": "推荐一个给变量命名的好习惯。", "expect_tools": [], "check": {"type": "nonempty"}, "category": "no_tool_open"}
+{"id": "no_tool_open_002", "prompt": "你好，介绍一下你自己。", "expect_tools": [], "check": {"type": "nonempty"}, "category": "no_tool_open"}
+{"id": "no_tool_open_003", "prompt": "Explain in one sentence what an API is.", "expect_tools": [], "check": {"type": "nonempty"}, "category": "no_tool_open"}
+{"id": "no_tool_math_001", "prompt": "直接说答案：2 + 2 = ?", "expect_tools": [], "check": {"type": "number", "value": 4}, "category": "no_tool_math"}
