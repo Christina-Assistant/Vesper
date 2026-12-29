@@ -627,7 +627,7 @@
           <details class="token-details" id="token-details">
             <summary>导入令牌（需要 VESPER_INGEST_TOKEN）</summary>
             <div class="token-body">
-              <div class="muted">启动 API 时如果设置了 <code>VESPER_INGEST_TOKEN</code>，这里要填同一个值；未设置时可留空。</div>
+              <div class="muted">URL 导入需要启动 API 时设置 <code>VESPER_INGEST_TOKEN</code>，这里填同一个值；服务端未设置时导入接口不可用（HTTP 503）。</div>
               <label for="token-input">Authorization Token</label>
               <input id="token-input" type="password" placeholder="Bearer token" autocomplete="off" spellcheck="false">
             </div>
@@ -731,15 +731,28 @@
       }
     }
 
-    async function api(path, options = {}) {
+    // 服务端设置了 VESPER_API_TOKEN 时，/v1/* 都需要它；导入接口单独使用 VESPER_INGEST_TOKEN。
+    const API_TOKEN_KEY = "vesper_api_token";
+
+    async function api(path, options = {}, retried = false) {
+      // options.token 显式传入（导入接口）时只用它，不附带 API 令牌。
+      const usesApiToken = options.token === undefined;
+      const token = usesApiToken ? (sessionStorage.getItem(API_TOKEN_KEY) || "") : options.token;
       const response = await fetch(path, {
         method: options.method || "GET",
         headers: {
           ...(options.body ? { "Content-Type": "application/json" } : {}),
-          ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: options.body ? JSON.stringify(options.body) : undefined,
       });
+      if (response.status === 401 && usesApiToken && !retried) {
+        const entered = window.prompt("服务端要求 API 令牌（VESPER_API_TOKEN），请输入：", "");
+        if (entered && entered.trim()) {
+          sessionStorage.setItem(API_TOKEN_KEY, entered.trim());
+          return api(path, options, true);
+        }
+      }
       const text = await response.text();
       let data = {};
       if (text) {
@@ -913,7 +926,7 @@
         const data = await api("/v1/knowledge/ingest", { method: "POST", body: { url }, token });
         const docs = data.documents || [];
         const lines = docs.map((doc) => {
-          const action = doc.updated ? "已覆盖更新" : "已存入";
+          const action = doc.unchanged ? "内容未变化，已跳过" : doc.updated ? "已覆盖更新" : "已存入";
           return `${action}：《${doc.title}》（文档 #${doc.id}，${doc.chunks} 个知识块）`;
         });
         setResult(urlResult, lines.join("\n"), "success");
@@ -970,7 +983,7 @@
       setResult(textResult, "正在切分知识块并保存……", "pending");
       try {
         const stored = await api("/v1/knowledge/documents", { method: "POST", body: documentData });
-        const action = stored.updated ? "已覆盖更新" : "保存成功";
+        const action = stored.unchanged ? "内容未变化，已跳过" : stored.updated ? "已覆盖更新" : "保存成功";
         setResult(textResult, `${action}：文档 #${stored.id}，生成 ${stored.chunks} 个知识块。`, "success");
         documentForm.reset();
         updateCounters();
