@@ -338,6 +338,7 @@ fn is_truncated(stop_reason: Option<&str>) -> bool {
     stop_reason == Some(TRUNCATED_STOP_REASON)
 }
 
+#[cfg(test)]
 fn char_len(text: &str) -> usize {
     text.chars().count()
 }

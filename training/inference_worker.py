@@ -39,6 +39,10 @@ from chat_format import (  # noqa: E402  (must run after stdio reconfiguration)
 
 setup_hf_home()
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+# Transformers 5.x downloads optional CUDA "hub kernels" (e.g. liger-kernels) at load
+# time; a flaky/blocked hub turns that into a hard startup failure. The cached weights
+# are enough, so default to the built-in kernels. Set USE_HUB_KERNELS=YES to opt back in.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
 
 import torch  # noqa: E402
 from peft import PeftModel  # noqa: E402

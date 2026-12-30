@@ -402,6 +402,7 @@ mod tests {
         assert_eq!(partial_suffix_len("abc <tool", TOOL_CALL_OPEN), 5);
         assert_eq!(partial_suffix_len("abc <", TOOL_CALL_OPEN), 1);
         assert_eq!(partial_suffix_len("abc", TOOL_CALL_OPEN), 0);
-        assert_eq!(partial_suffix_len("中文<tool_cal", TOOL_CALL_OPEN), 10);
+        assert_eq!(partial_suffix_len("中文<tool_call", TOOL_CALL_OPEN), 10);
+        assert_eq!(partial_suffix_len("中文<tool_cal", TOOL_CALL_OPEN), 9);
     }
 }

@@ -19,6 +19,16 @@ name = "vesper"
 path = "src/main.rs"
 required-features = ["candle"]
 
+# HTTP API server; its route modules live next to main.rs in src/bin/vesper-api/.
+[[bin]]
+name = "vesper-api"
+path = "src/bin/vesper-api/main.rs"
+
+# stdio MCP bridge (proxy to vesper-api).
+[[bin]]
+name = "vesper-mcp"
+path = "src/bin/vesper-mcp.rs"
+
 [dependencies]
 anyhow = "1"
 axum = "0.8"
